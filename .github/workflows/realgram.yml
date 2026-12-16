@@ -95,6 +95,7 @@ jobs:
           # Xcode 27 ships without the Metal compiler; the app's shaders need it.
           xcodebuild -downloadComponent MetalToolchain || sudo xcodebuild -downloadComponent MetalToolchain
           xcrun --find metal
+          bash /Users/Shared/telegram-ios/realgram/remove-ccache.sh
           cd /Users/Shared/telegram-ios
           bash realgram/make-configuration.sh "$HOME/realgram-configuration.json"
           bash realgram/make-fake-profiles.sh "$HOME/realgram-codesigning"

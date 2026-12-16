@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import RealGramCore
 internal import TelegramApi
 import MtProtoKit
 
@@ -99,6 +100,9 @@ private func pushThreadRead(postbox: Postbox, network: Network, item: PendingThr
     |> mapToSignal { request -> Signal<Never, NoError> in
         let sent: Signal<Void, NoError>
         switch request {
+        case _ where RealGramSettings.shared.values.ghostNoReadReceipts:
+            // RealGram ghost mode: a thread's read stays here.
+            sent = .single(Void())
         case nil:
             Logger.shared.log("SynchronizePeerReadStates", "\(peerId) thread \(item.threadId): read to \(item.maxId) cannot be sent (the chat is not stored or cannot be named); dropped")
             sent = .single(Void())

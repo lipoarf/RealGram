@@ -2,6 +2,7 @@ import Foundation
 internal import TelegramApi
 import Postbox
 import SwiftSignalKit
+import RealGramCore
 import MtProtoKit
 
 
@@ -18,7 +19,8 @@ func _internal_markAllChatsAsRead(postbox: Postbox, network: Network, stateManag
         
         return postbox.transaction { transaction -> Signal<Void, NoError> in
             var signals: [Signal<Void, NoError>] = []
-            for peer in result {
+            // RealGram ghost mode: "Read All" stays on this device.
+            for peer in result where !RealGramSettings.shared.values.ghostNoReadReceipts {
                 switch peer {
                     case let .dialogPeer(dialogPeerData):
                         let peer = dialogPeerData.peer

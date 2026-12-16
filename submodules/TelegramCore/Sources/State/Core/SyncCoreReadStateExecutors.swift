@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import RealGramCore
 internal import TelegramApi
 import MtProtoKit
 
@@ -160,6 +161,10 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
             guard let inputPeer = apiInputPeer(peer) else {
                 return .single(.failed(error: .transient))
             }
+            // RealGram ghost mode: the chat is read here, the server is not told.
+            if RealGramSettings.shared.values.ghostNoReadReceipts {
+                return .single(.pushed(content: pushed))
+            }
             let read: Signal<Void, SyncCoreRequestError>
             switch inputPeer {
             case let .inputPeerChannel(inputPeerChannelData):
@@ -294,6 +299,9 @@ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: 
     |> mapToSignal { request -> Signal<SyncCoreReadStateAnswer, NoError> in
         let sent: Signal<Void, SyncCoreRequestError>
         switch request {
+        case _ where RealGramSettings.shared.values.ghostNoReadReceipts:
+            // RealGram ghost mode: a thread's read stays here.
+            sent = .single(Void())
         case nil:
             return .single(.failed(error: .definite(code: 0, description: "the chat or its sub-peer is not stored or cannot be named")))
         case let .discussion(inputPeer)?:

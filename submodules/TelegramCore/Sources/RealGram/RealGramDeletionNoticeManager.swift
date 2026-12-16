@@ -13,6 +13,7 @@ private final class RealGramDeletionNoticeContext {
     private let pending: RealGramPendingNotices
     private let throttle = RealGramNoticeThrottle()
     private var observer: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
     private let sendDisposables = DisposableSet()
 
     init(account: Account) {
@@ -24,11 +25,22 @@ private final class RealGramDeletionNoticeContext {
         if let observer = self.observer {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let foregroundObserver = self.foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
         self.sendDisposables.dispose()
     }
 
     func start() {
+        // The notification extension's adds reach this process as Darwin notifications; a suspended app also
+        // drains when it comes back to the foreground (UIApplication's notification, named without UIKit).
+        RealGramPendingNotices.observeOtherProcesses()
         self.observer = NotificationCenter.default.addObserver(forName: RealGramPendingNotices.didChangeNotification, object: nil, queue: nil, using: { [weak self] _ in
+            self?.queue.async {
+                self?.drain()
+            }
+        })
+        self.foregroundObserver = NotificationCenter.default.addObserver(forName: Notification.Name("UIApplicationWillEnterForegroundNotification"), object: nil, queue: nil, using: { [weak self] _ in
             self?.queue.async {
                 self?.drain()
             }

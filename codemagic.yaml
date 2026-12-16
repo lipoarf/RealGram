@@ -41,6 +41,7 @@ workflows:
           cd /Users/Shared/telegram-ios
           BUILD_NUMBER="$(( $(cat build_number_offset) + ${BUILD_NUMBER:-1} ))"
           python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
             --bazelUserRoot="/private/var/tmp/_bazel_realgram" \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
@@ -73,6 +74,7 @@ workflows:
         script: |
           cd /Users/Shared/telegram-ios
           python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
             --bazelUserRoot="/private/var/tmp/_bazel_realgram" \
             --cacheDir="$HOME/telegram-bazel-cache" \
             test \

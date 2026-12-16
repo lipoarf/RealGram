@@ -9,8 +9,26 @@ public final class RealGramPendingNotices: @unchecked Sendable {
         return RealGramPendingNotices(defaults: defaults, key: "realgram.pendingNotices.\(accountPeerKey)")
     }
 
-    /// Posted in this process after `add`.
+    /// Posted in this process after `add`, and (once `observeOtherProcesses` ran) after an `add` in another process
+    /// of the app group, such as the notification extension.
     public static let didChangeNotification = Notification.Name("realgram.pendingNoticesChanged")
+
+    private static let darwinName = "realgram.pendingNoticesChanged"
+    private static let observeLock = NSLock()
+    nonisolated(unsafe) private static var isObservingOtherProcesses = false
+
+    /// Re-posts other processes' `add`s as `didChangeNotification` in this one. Idempotent.
+    public static func observeOtherProcesses() {
+        observeLock.lock()
+        defer { observeLock.unlock() }
+        if isObservingOtherProcesses {
+            return
+        }
+        isObservingOtherProcesses = true
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            NotificationCenter.default.post(name: RealGramPendingNotices.didChangeNotification, object: nil)
+        }, darwinName as CFString, nil, .deliverImmediately)
+    }
 
     private let key: String
     private let defaults: UserDefaults
@@ -30,6 +48,7 @@ public final class RealGramPendingNotices: @unchecked Sendable {
         }
         self.lock.unlock()
         NotificationCenter.default.post(name: RealGramPendingNotices.didChangeNotification, object: self)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(RealGramPendingNotices.darwinName as CFString), nil, nil, true)
     }
 
     /// The owed chats, each once; clears them.

@@ -36,6 +36,7 @@ swift_library(
         "//submodules/TelegramCore/FlatBuffers",
         "//submodules/TelegramCore/FlatSerialization",
         "//submodules/MurMurHash32",
+        "//submodules/RealGram/RealGramCore:RealGramCore",
     ],
     visibility = [
         "//visibility:public",
@@ -54,6 +55,7 @@ swift_library(
     ],
     deps = [
         ":TelegramCore",
+        "//submodules/RealGram/RealGramCore:RealGramCore",
         # The Lean model server (SyncCore/Model/), for ServerModelDifferentialTests.
         "//submodules/TelegramCore/SyncCore:LeanSyncCoreC",
         "//submodules/TelegramCore/SyncCore:LeanSyncModelC",

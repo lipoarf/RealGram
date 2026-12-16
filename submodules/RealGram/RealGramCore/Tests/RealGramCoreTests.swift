@@ -54,6 +54,13 @@ final class RealGramTextsTests: XCTestCase {
         XCTAssertEqual(RealGramTexts.deletionNotice, "🗑 Удалённое сообщение сохранено через систему RealGram · разработал Masezev")
         XCTAssertEqual(RealGramTexts.credit, "RealGram · разработал Masezev")
     }
+
+    func testDeletedLabel() {
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "ru"), "🗑 удалено")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "ru-RU"), "🗑 удалено")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "en"), "🗑 deleted")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "de"), "🗑 deleted")
+    }
 }
 
 final class RealGramArchivePolicyTests: XCTestCase {

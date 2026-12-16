@@ -113,6 +113,32 @@ final class RealGramDeletionArchiverTests: XCTestCase {
         XCTAssertTrue(copies.isEmpty)
     }
 
+    func testCopiesDoNotCountAsUnread() throws {
+        let original = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 16)
+        let localUnread = try value(self.postbox.transaction { transaction -> Int32 in
+            let _ = transaction.addMessages([self.storeMessage(id: 16, incoming: true, text: "unread?")], location: .Random)
+            let _ = RealGramDeletionArchiver.archive(transaction: transaction, ids: [original], now: 5000, settings: .defaults)
+            return transaction.getPeerReadStates(self.peerId)?.first(where: { $0.0 == Namespaces.Message.Local })?.1.count ?? 0
+        })
+        XCTAssertEqual(localUnread, 0)
+    }
+
+    func testCopyIsNotPinned() throws {
+        let original = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 17)
+        let pinned = StoreMessage(id: original, customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: 1017, flags: [.Incoming], tags: [.pinned], globalTags: [], localTags: [], forwardInfo: nil, authorId: self.peerId, text: "pinned", attributes: [], media: [])
+        let (_, copies) = try archive([pinned], ids: [original])
+        let copy = try XCTUnwrap(copies.first)
+        XCTAssertFalse(copy.tags.contains(.pinned))
+    }
+
+    func testExpiredAutoremoveMessageIsNotArchived() throws {
+        let original = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 18)
+        let expiring = StoreMessage(id: original, customStableId: nil, globallyUniqueId: nil, groupingKey: nil, threadId: nil, timestamp: 1018, flags: [.Incoming], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: self.peerId, text: "self-destructs", attributes: [AutoremoveTimeoutMessageAttribute(timeout: 60, countdownBeginTime: 4000)], media: [])
+        let (result, copies) = try archive([expiring], ids: [original])
+        XCTAssertTrue(result.archivedPeerIds.isEmpty)
+        XCTAssertTrue(copies.isEmpty)
+    }
+
     func testAttributeRoundTripsThroughCoding() {
         let original = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 15)
         let encoder = PostboxEncoder()

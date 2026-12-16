@@ -53,6 +53,14 @@ public func realGramEditHistoryVersions(context: AccountContext, messageId: Engi
     return store.versions(peerKey: messageId.peerId.toInt64(), namespace: messageId.namespace, messageId: messageId.id)
 }
 
+/// Whether the message has earlier versions: a file check, for the context menu.
+public func realGramHasEditHistory(context: AccountContext, messageId: EngineMessage.Id) -> Bool {
+    guard let store = realGramEditHistoryStore(account: context.account) else {
+        return false
+    }
+    return store.hasVersions(peerKey: messageId.peerId.toInt64(), namespace: messageId.namespace, messageId: messageId.id)
+}
+
 public func realGramEditHistoryController(context: AccountContext, messageId: EngineMessage.Id, currentText: String, currentDate: Int32) -> ViewController {
     let versions = realGramEditHistoryVersions(context: context, messageId: messageId)
     let signal = context.sharedContext.presentationData

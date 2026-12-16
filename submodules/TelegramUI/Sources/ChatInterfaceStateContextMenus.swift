@@ -1211,7 +1211,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
 
         // RealGram: earlier versions of an edited message.
-        if messages.count == 1, let editedTime = message.editedTime, !realGramEditHistoryVersions(context: context, messageId: message.id).isEmpty {
+        if messages.count == 1, let editedTime = message.editedTime, realGramHasEditHistory(context: context, messageId: message.id) {
             actions.append(.action(ContextMenuActionItem(text: RealGramStrings.s(context.sharedContext.currentPresentationData.with { $0 }).editHistory, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in

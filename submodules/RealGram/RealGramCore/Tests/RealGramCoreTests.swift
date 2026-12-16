@@ -23,43 +23,72 @@ final class RealGramSettingsTests: XCTestCase {
         XCTAssertTrue(d.saveEditHistory)
         XCTAssertTrue(d.sendDeletionNotice)
         XCTAssertFalse(d.sendDeletionNoticeInGroups)
+        XCTAssertFalse(d.ghostEnabled)
         XCTAssertFalse(d.ghostNoReadReceipts)
         XCTAssertFalse(d.ghostNoOnline)
         XCTAssertFalse(d.ghostNoTyping)
+        XCTAssertFalse(d.ghostNoStoryViews)
         XCTAssertFalse(d.isGhostActive)
+        XCTAssertTrue(d.bypassCopyProtection)
+        XCTAssertTrue(d.backgroundNotifications)
     }
 
     func testUpdatePersists() {
         let defaults = freshDefaults()
         let settings = RealGramSettings(defaults: defaults)
-        settings.update { $0.ghostNoOnline = true }
+        settings.update { $0.ghostEnabled = true }
         XCTAssertTrue(settings.values.ghostNoOnline)
         XCTAssertTrue(settings.values.isGhostActive)
         XCTAssertTrue(RealGramSettings(defaults: defaults).values.ghostNoOnline)
+    }
+
+    func testOneSwitchTurnsEveryPartOff() {
+        let settings = RealGramSettings(defaults: freshDefaults())
+        settings.update {
+            $0.ghostEnabled = true
+            $0.ghostHidesTyping = false
+        }
+        XCTAssertTrue(settings.values.ghostNoReadReceipts)
+        XCTAssertFalse(settings.values.ghostNoTyping)
+        settings.update { $0.ghostEnabled = false }
+        XCTAssertFalse(settings.values.ghostNoReadReceipts)
+        XCTAssertFalse(settings.values.ghostNoOnline)
+        XCTAssertFalse(settings.values.ghostNoStoryViews)
+        XCTAssertFalse(settings.values.isGhostActive)
+    }
+
+    func testLegacySwitchesCarryOver() {
+        let defaults = freshDefaults()
+        defaults.set(true, forKey: "realgram.ghostNoOnline")
+        let values = RealGramSettings(defaults: defaults).values
+        XCTAssertTrue(values.ghostEnabled)
+        XCTAssertTrue(values.ghostNoOnline)
+        XCTAssertFalse(values.ghostNoReadReceipts)
+        XCTAssertFalse(values.ghostNoTyping)
     }
 
     func testObserveDeliversCurrentAndUpdates() {
         let settings = RealGramSettings(defaults: freshDefaults())
         var received: [Bool] = []
         let disposable = settings.observe { received.append($0.ghostNoTyping) }
-        settings.update { $0.ghostNoTyping = true }
+        settings.update { $0.ghostEnabled = true }
         disposable.dispose()
-        settings.update { $0.ghostNoTyping = false }
+        settings.update { $0.ghostEnabled = false }
         XCTAssertEqual(received, [false, true])
     }
 }
 
 final class RealGramTextsTests: XCTestCase {
     func testExactTexts() {
-        XCTAssertEqual(RealGramTexts.deletionNotice, "🗑 Удалённое сообщение сохранено через систему RealGram · разработал Masezev")
+        XCTAssertEqual(RealGramTexts.deletionNotice, "Удалённое сообщение сохранено через систему RealGram · разработал Masezev")
         XCTAssertEqual(RealGramTexts.credit, "RealGram · разработал Masezev")
     }
 
     func testDeletedLabel() {
-        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "ru"), "🗑 удалено")
-        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "ru-RU"), "🗑 удалено")
-        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "en"), "🗑 deleted")
-        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "de"), "🗑 deleted")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "ru"), "удалено")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "ru-RU"), "удалено")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "en"), "deleted")
+        XCTAssertEqual(RealGramTexts.deletedLabel(languageCode: "de"), "deleted")
     }
 }
 

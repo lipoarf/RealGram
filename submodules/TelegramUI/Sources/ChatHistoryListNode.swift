@@ -2472,6 +2472,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                         }
                     }
                 }
+                // RealGram: no protection while its setting lifts it.
+                isCopyProtectionEnabled = realGramEffectiveCopyProtection(isCopyProtectionEnabled)
                 
                 let alwaysDisplayTranscribeButton = ChatMessageItemAssociatedData.DisplayTranscribeButton(
                     canBeDisplayed: suggestAudioTranscription.0 < 2,

@@ -669,7 +669,13 @@ private final class ChatEmptyNodeCloudChatContent: ASDisplayNode, ChatEmptyNodeC
                     
                     self.businessLink = link
                 case .hashTagSearch:
-                    titleString = ""
+                    // RealGram: a titled list of messages says when it is empty.
+                    if let titledContents = customChatContents as? RealGramTitledChatContents {
+                        centerText = true
+                        titleString = titledContents.realGramEmptyTitle
+                    } else {
+                        titleString = ""
+                    }
                     strings = []
                 case .welcomeMessages:
                     iconName = "Chat/Empty Chat/GreetingShortcut"

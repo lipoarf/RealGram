@@ -2511,7 +2511,7 @@ public func peerInfoScreenData(
 /// be enabled today) and never the private chat's.
 public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
     if sharedMediaFromForumTopic != nil {
-        return data.sharedMediaPeer?.isCopyProtectionEnabled ?? false
+        return realGramEffectiveCopyProtection(data.sharedMediaPeer?.isCopyProtectionEnabled ?? false)
     }
     var isCopyProtected = false
     if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {
@@ -2519,7 +2519,8 @@ public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromFor
     } else if let peer = data.peer, peer.isCopyProtectionEnabled {
         isCopyProtected = true
     }
-    return isCopyProtected
+    // RealGram: no protection while its setting lifts it.
+    return realGramEffectiveCopyProtection(isCopyProtected)
 }
 
 public func canEditPeerInfo(context: AccountContext, peer: EnginePeer?, chatLocation: ChatLocation, threadData: MessageHistoryThreadData?) -> Bool {

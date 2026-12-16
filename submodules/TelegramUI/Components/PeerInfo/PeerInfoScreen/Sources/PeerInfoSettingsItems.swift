@@ -19,6 +19,8 @@ import RealGramCore
 import RealGramUI
 
 enum SettingsSection: Int, CaseIterable {
+    /// RealGram: first, so it is the first thing in Settings.
+    case realGram
     case edit
     case phone
     case accounts
@@ -42,6 +44,15 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     for section in SettingsSection.allCases {
         items[section] = []
     }
+    
+    // RealGram: its settings and ghost mode's one switch, at the top.
+    let realGramStrings = RealGramStrings.s(presentationData)
+    items[.realGram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: realGramStrings.title, icon: realGramSettingsIcon, action: {
+        interaction.openSettings(.realGram)
+    }))
+    items[.realGram]!.append(PeerInfoScreenSwitchItem(id: 1, text: realGramStrings.ghostMode, value: RealGramSettings.shared.values.ghostEnabled, icon: realGramGhostSettingsIcon, toggled: { value in
+        RealGramSettings.shared.update { $0.ghostEnabled = value }
+    }))
     
     let setPhotoTitle: String
     if let peer = data.peer, !peer.profileImageRepresentations.isEmpty {
@@ -274,9 +285,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     }))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 1, text: presentationData.strings.Settings_PrivacySettings, icon: PresentationResourcesSettings.security, action: {
         interaction.openSettings(.privacyAndSecurity)
-    }))
-    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 100, label: RealGramSettings.shared.values.isGhostActive ? .text("👻") : .none, text: RealGramStrings.s(presentationData).title, icon: realGramSettingsIcon, action: {
-        interaction.openSettings(.realGram)
     }))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_ChatSettings, icon: PresentationResourcesSettings.dataAndStorage, action: {
         interaction.openSettings(.dataAndStorage)

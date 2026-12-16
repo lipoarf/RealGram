@@ -772,6 +772,14 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
 }
 
 public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
+    // RealGram: forwards of copy-protected messages go out as copies (`realGramUnprotectForwards`).
+    return realGramUnprotectForwards(account: account, peerId: peerId, messages: messages)
+    |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
+        return enqueueMessagesAsRequested(account: account, peerId: peerId, messages: messages)
+    }
+}
+
+private func enqueueMessagesAsRequested(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
     let scheduledBatch = messages.allSatisfy { message in
         message.attributes.contains { attribute in
             guard let schedule = attribute as? OutgoingScheduleInfoMessageAttribute else { return false }

@@ -125,6 +125,7 @@ import QrStudioScreen
 import PeerInfoData
 import PeerInfoPanes
 import PeerInfoCommon
+import RealGramUI
 
 public enum PeerInfoAvatarEditingMode {
     case generic
@@ -2595,8 +2596,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             queue: Queue.mainQueue(),
             screenData,
             self.forceIsContactPromise.get(),
-            reactionSourceMessage
-        ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage in
+            reactionSourceMessage,
+            // RealGram: Settings shows its switches as they change.
+            realGramSettingsSignal()
+        ).startStrict(next: { [weak self] data, forceIsContact, reactionSourceMessage, _ in
             guard let strongSelf = self else {
                 return
             }

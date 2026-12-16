@@ -19,7 +19,10 @@ swift_library(
         "//submodules/ItemListUI:ItemListUI",
         "//submodules/TextFormat:TextFormat",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
+        "//submodules/TelegramStringFormatting:TelegramStringFormatting",
+        "//submodules/LocalizedPeerData:LocalizedPeerData",
         "//submodules/RealGram/RealGramCore:RealGramCore",
+        "//submodules/RealGram/RealGramIcons:RealGramIcons",
     ],
     visibility = [
         "//visibility:public",

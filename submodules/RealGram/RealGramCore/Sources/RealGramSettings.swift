@@ -6,9 +6,21 @@ public struct RealGramSettingsValues: Equatable {
     public var saveEditHistory: Bool
     public var sendDeletionNotice: Bool
     public var sendDeletionNoticeInGroups: Bool
-    public var ghostNoReadReceipts: Bool
-    public var ghostNoOnline: Bool
-    public var ghostNoTyping: Bool
+
+    /// Ghost mode's one switch: off, nothing below hides anything.
+    public var ghostEnabled: Bool
+    /// What ghost mode hides while it is on.
+    public var ghostHidesReadReceipts: Bool
+    public var ghostHidesOnline: Bool
+    public var ghostHidesTyping: Bool
+    public var ghostHidesStoryViews: Bool
+
+    /// Copy-protected chats: save, copy and forward anyway (a forward goes out as a copy).
+    public var bypassCopyProtection: Bool
+
+    /// Notifications without push: RealGram stays alive in the background (silent audio), keeps its connection and
+    /// posts a notification for each new message itself. A re-signed build gets no push from Telegram's servers.
+    public var backgroundNotifications: Bool
 
     public static let defaults = RealGramSettingsValues(
         saveDeletedMessages: true,
@@ -16,13 +28,35 @@ public struct RealGramSettingsValues: Equatable {
         saveEditHistory: true,
         sendDeletionNotice: true,
         sendDeletionNoticeInGroups: false,
-        ghostNoReadReceipts: false,
-        ghostNoOnline: false,
-        ghostNoTyping: false
+        ghostEnabled: false,
+        ghostHidesReadReceipts: true,
+        ghostHidesOnline: true,
+        ghostHidesTyping: true,
+        ghostHidesStoryViews: true,
+        bypassCopyProtection: true,
+        backgroundNotifications: true
     )
 
+    /// No "read" receipts, no "listened" marks for voice and video messages.
+    public var ghostNoReadReceipts: Bool {
+        return self.ghostEnabled && self.ghostHidesReadReceipts
+    }
+
+    public var ghostNoOnline: Bool {
+        return self.ghostEnabled && self.ghostHidesOnline
+    }
+
+    public var ghostNoTyping: Bool {
+        return self.ghostEnabled && self.ghostHidesTyping
+    }
+
+    /// Stories are not reported as viewed.
+    public var ghostNoStoryViews: Bool {
+        return self.ghostEnabled && self.ghostHidesStoryViews
+    }
+
     public var isGhostActive: Bool {
-        return self.ghostNoReadReceipts || self.ghostNoOnline || self.ghostNoTyping
+        return self.ghostNoReadReceipts || self.ghostNoOnline || self.ghostNoTyping || self.ghostNoStoryViews
     }
 }
 
@@ -55,9 +89,18 @@ public final class RealGramSettings: @unchecked Sendable {
         static let saveEditHistory = "realgram.saveEditHistory"
         static let sendDeletionNotice = "realgram.sendDeletionNotice"
         static let sendDeletionNoticeInGroups = "realgram.sendDeletionNoticeInGroups"
-        static let ghostNoReadReceipts = "realgram.ghostNoReadReceipts"
-        static let ghostNoOnline = "realgram.ghostNoOnline"
-        static let ghostNoTyping = "realgram.ghostNoTyping"
+        static let ghostEnabled = "realgram.ghost.enabled"
+        static let ghostHidesReadReceipts = "realgram.ghost.readReceipts"
+        static let ghostHidesOnline = "realgram.ghost.online"
+        static let ghostHidesTyping = "realgram.ghost.typing"
+        static let ghostHidesStoryViews = "realgram.ghost.storyViews"
+        static let bypassCopyProtection = "realgram.bypassCopyProtection"
+        static let backgroundNotifications = "realgram.backgroundNotifications"
+
+        /// Before the one switch each part was a switch of its own; read once, to carry them over.
+        static let legacyGhostNoReadReceipts = "realgram.ghostNoReadReceipts"
+        static let legacyGhostNoOnline = "realgram.ghostNoOnline"
+        static let legacyGhostNoTyping = "realgram.ghostNoTyping"
     }
 
     public static let shared = RealGramSettings(defaults: RealGramSettings.sharedDefaults())
@@ -127,15 +170,42 @@ public final class RealGramSettings: @unchecked Sendable {
         func value(_ key: String, _ fallback: Bool) -> Bool {
             return defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
         }
+
+        var ghostEnabled = d.ghostEnabled
+        var ghostHidesReadReceipts = d.ghostHidesReadReceipts
+        var ghostHidesOnline = d.ghostHidesOnline
+        var ghostHidesTyping = d.ghostHidesTyping
+        if defaults.object(forKey: Key.ghostEnabled) == nil {
+            // Settings from before the one switch: a part that was on keeps ghost mode on with the same parts.
+            let legacyReadReceipts = value(Key.legacyGhostNoReadReceipts, false)
+            let legacyOnline = value(Key.legacyGhostNoOnline, false)
+            let legacyTyping = value(Key.legacyGhostNoTyping, false)
+            if legacyReadReceipts || legacyOnline || legacyTyping {
+                ghostEnabled = true
+                ghostHidesReadReceipts = legacyReadReceipts
+                ghostHidesOnline = legacyOnline
+                ghostHidesTyping = legacyTyping
+            }
+        } else {
+            ghostEnabled = value(Key.ghostEnabled, d.ghostEnabled)
+            ghostHidesReadReceipts = value(Key.ghostHidesReadReceipts, d.ghostHidesReadReceipts)
+            ghostHidesOnline = value(Key.ghostHidesOnline, d.ghostHidesOnline)
+            ghostHidesTyping = value(Key.ghostHidesTyping, d.ghostHidesTyping)
+        }
+
         return RealGramSettingsValues(
             saveDeletedMessages: value(Key.saveDeletedMessages, d.saveDeletedMessages),
             saveDeletedMedia: value(Key.saveDeletedMedia, d.saveDeletedMedia),
             saveEditHistory: value(Key.saveEditHistory, d.saveEditHistory),
             sendDeletionNotice: value(Key.sendDeletionNotice, d.sendDeletionNotice),
             sendDeletionNoticeInGroups: value(Key.sendDeletionNoticeInGroups, d.sendDeletionNoticeInGroups),
-            ghostNoReadReceipts: value(Key.ghostNoReadReceipts, d.ghostNoReadReceipts),
-            ghostNoOnline: value(Key.ghostNoOnline, d.ghostNoOnline),
-            ghostNoTyping: value(Key.ghostNoTyping, d.ghostNoTyping)
+            ghostEnabled: ghostEnabled,
+            ghostHidesReadReceipts: ghostHidesReadReceipts,
+            ghostHidesOnline: ghostHidesOnline,
+            ghostHidesTyping: ghostHidesTyping,
+            ghostHidesStoryViews: value(Key.ghostHidesStoryViews, d.ghostHidesStoryViews),
+            bypassCopyProtection: value(Key.bypassCopyProtection, d.bypassCopyProtection),
+            backgroundNotifications: value(Key.backgroundNotifications, d.backgroundNotifications)
         )
     }
 
@@ -145,8 +215,12 @@ public final class RealGramSettings: @unchecked Sendable {
         defaults.set(values.saveEditHistory, forKey: Key.saveEditHistory)
         defaults.set(values.sendDeletionNotice, forKey: Key.sendDeletionNotice)
         defaults.set(values.sendDeletionNoticeInGroups, forKey: Key.sendDeletionNoticeInGroups)
-        defaults.set(values.ghostNoReadReceipts, forKey: Key.ghostNoReadReceipts)
-        defaults.set(values.ghostNoOnline, forKey: Key.ghostNoOnline)
-        defaults.set(values.ghostNoTyping, forKey: Key.ghostNoTyping)
+        defaults.set(values.ghostEnabled, forKey: Key.ghostEnabled)
+        defaults.set(values.ghostHidesReadReceipts, forKey: Key.ghostHidesReadReceipts)
+        defaults.set(values.ghostHidesOnline, forKey: Key.ghostHidesOnline)
+        defaults.set(values.ghostHidesTyping, forKey: Key.ghostHidesTyping)
+        defaults.set(values.ghostHidesStoryViews, forKey: Key.ghostHidesStoryViews)
+        defaults.set(values.bypassCopyProtection, forKey: Key.bypassCopyProtection)
+        defaults.set(values.backgroundNotifications, forKey: Key.backgroundNotifications)
     }
 }

@@ -1730,6 +1730,38 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.maybeCheckForUpdates()
         
         if #available(iOS 13.0, *) {
+            // RealGram: a background refresh now and then, for when the keep-alive is not running (the app was
+            // relaunched in the background, or the audio session was lost). It connects for about 20 seconds: the new
+            // messages it gets are posted as notifications, and the wakeup manager tries to start the keep-alive again.
+            let realGramRefreshTaskId = "\(baseAppBundleId).refresh"
+            BGTaskScheduler.shared.register(forTaskWithIdentifier: realGramRefreshTaskId, using: DispatchQueue.main) { task in
+                Logger.shared.log("App \(self.episodeId)", "RealGram background refresh")
+                realGramScheduleBackgroundRefresh(taskId: realGramRefreshTaskId)
+                
+                let _ = (self.sharedContextPromise.get()
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+                    sharedApplicationContext.wakeupManager.allowBackgroundTimeExtension(timeout: 25.0, extendNow: true)
+                })
+                
+                var isCompleted = false
+                let complete: (Bool) -> Void = { success in
+                    if !isCompleted {
+                        isCompleted = true
+                        task.setTaskCompleted(success: success)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 25.0, execute: {
+                    complete(true)
+                })
+                task.expirationHandler = {
+                    DispatchQueue.main.async {
+                        complete(false)
+                    }
+                }
+            }
+            realGramScheduleBackgroundRefresh(taskId: realGramRefreshTaskId)
+            
             let cleanupTaskId = "\(baseAppBundleId).cleanup"
             
             BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
@@ -3787,5 +3819,19 @@ private final class NavigationBarOverflowMenuReferenceSource: ContextReferenceCo
 
     func transitionInfo() -> ContextControllerReferenceViewInfo? {
         return ContextControllerReferenceViewInfo(referenceView: self.sourceView, contentAreaInScreenSpace: mainWindowScreenBounds)
+    }
+}
+
+
+/// RealGram: asks iOS for the next background refresh (`BGAppRefreshTask`), at the earliest in 15 minutes; iOS decides
+/// when, by how the app is used.
+@available(iOS 13.0, *)
+private func realGramScheduleBackgroundRefresh(taskId: String) {
+    let request = BGAppRefreshTaskRequest(identifier: taskId)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: 15.0 * 60.0)
+    do {
+        try BGTaskScheduler.shared.submit(request)
+    } catch let e {
+        Logger.shared.log("App", "RealGram background refresh submit error: \(e)")
     }
 }

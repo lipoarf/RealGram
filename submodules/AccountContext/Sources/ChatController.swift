@@ -1423,6 +1423,14 @@ public protocol ChatCustomContentsProtocol: AnyObject {
     var hashtagSearchResultsUpdate: ((SearchMessagesResult, SearchMessagesState)) -> Void { get set }
 }
 
+/// RealGram: custom chat contents with a title of their own: a read-only list of messages from a chat, shown as hashtag
+/// search shows its results (`.hashTagSearch(publicPosts: false)`: bubbles with their authors and a button to go to each
+/// message in its chat).
+public protocol RealGramTitledChatContents: AnyObject {
+    var realGramTitle: String { get }
+    var realGramEmptyTitle: String { get }
+}
+
 public enum ChatHistoryListDisplayHeaders {
     case none
     case all

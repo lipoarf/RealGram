@@ -11,6 +11,7 @@ import MultiAnimationRenderer
 import TelegramCore
 import ComponentDisplayAdapters
 import AccountContext
+import RealGramIcons
 
 private let titleFont = Font.with(size: 17.0, design: .regular, weight: .semibold, traits: [.monospacedNumbers])
 
@@ -27,6 +28,8 @@ public struct NetworkStatusTitle: Equatable {
     public var isPasscodeSet: Bool
     public var isManuallyLocked: Bool
     public var peerStatus: Status?
+    /// RealGram: ghost mode is on (an icon after the title).
+    public var isGhost: Bool
     
     public init(
         text: String,
@@ -35,7 +38,8 @@ public struct NetworkStatusTitle: Equatable {
         connectsViaProxy: Bool,
         isPasscodeSet: Bool,
         isManuallyLocked: Bool,
-        peerStatus: Status?
+        peerStatus: Status?,
+        isGhost: Bool = false
     ) {
         self.text = text
         self.activity = activity
@@ -44,6 +48,7 @@ public struct NetworkStatusTitle: Equatable {
         self.isPasscodeSet = isPasscodeSet
         self.isManuallyLocked = isManuallyLocked
         self.peerStatus = peerStatus
+        self.isGhost = isGhost
     }
 }
 
@@ -51,6 +56,7 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
     private let context: AccountContext
     public let titleNode: ImmediateTextNode
     private let lockView: ChatListTitleLockView
+    private let ghostView: UIImageView
     private weak var lockSnapshotView: UIView?
     private let activityIndicator: ActivityIndicator
     private let buttonView: HighlightTrackingButton
@@ -135,6 +141,25 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
             }
             self.lockView.updateTheme(self.theme)
             
+            // RealGram: the ghost icon while ghost mode is on.
+            let ghostIsHidden = !self.title.isGhost
+            if self.ghostView.isHidden != ghostIsHidden {
+                if animated {
+                    if ghostIsHidden {
+                        if let snapshotView = self.ghostView.snapshotContentTree() {
+                            snapshotView.frame = self.ghostView.frame
+                            self.ghostView.superview?.insertSubview(snapshotView, aboveSubview: self.ghostView)
+                            snapshotView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false, completion: { [weak snapshotView] _ in
+                                snapshotView?.removeFromSuperview()
+                            })
+                        }
+                    } else {
+                        self.ghostView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.15)
+                    }
+                }
+                self.ghostView.isHidden = ghostIsHidden
+            }
+            
             let animateStatusTransition = !oldValue.text.isEmpty && oldValue.peerStatus != title.peerStatus
             
             if let peerStatus = title.peerStatus {
@@ -218,6 +243,7 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
                 self.titleNode.attributedText = NSAttributedString(string: self.title.text, font: titleFont, textColor: self.theme.rootController.navigationBar.primaryTextColor)
                 
                 self.lockView.updateTheme(self.theme)
+                self.ghostView.tintColor = self.theme.rootController.navigationBar.primaryTextColor
                 
                 self.activityIndicator.type = .custom(self.theme.rootController.navigationBar.primaryTextColor, 22.0, 1.5, false)
                 self.proxyNode.theme = self.theme
@@ -261,6 +287,12 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
         self.proxyNode = ChatTitleProxyNode(theme: self.theme)
         self.proxyNode.isHidden = true
         
+        self.ghostView = UIImageView(image: RealGramIcons.ghost(size: CGSize(width: 18.0, height: 18.0), color: .black).withRenderingMode(.alwaysTemplate))
+        self.ghostView.tintColor = theme.rootController.navigationBar.primaryTextColor
+        self.ghostView.isHidden = true
+        self.ghostView.isUserInteractionEnabled = false
+        self.ghostView.isAccessibilityElement = false
+        
         self.buttonView = HighlightTrackingButton()
         self.buttonView.isAccessibilityElement = true
         // Shown only with a passcode set: the title with the lock glyph; a tap locks the app.
@@ -281,6 +313,7 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
         self.addSubnode(self.titleNode)
         self.addSubnode(self.proxyNode)
         self.addSubview(self.lockView)
+        self.addSubview(self.ghostView)
         self.addSubview(self.buttonView)
         self.addSubview(self.proxyButton)
         
@@ -357,6 +390,9 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
         let activityIndicatorSpacing: CGFloat = 4.0
         let statusSpacing: CGFloat = 2.0
         let statusSize = CGSize(width: 22.0, height: 22.0)
+        let ghostSpacing: CGFloat = 6.0
+        let ghostSize = CGSize(width: 18.0, height: 18.0)
+        let hasVisibleGhost = !self.ghostView.isHidden && !self.title.activity
         // The status is hidden while the title shows activity.
         let hasVisibleStatus = self.title.peerStatus != nil && !self.title.activity
         
@@ -385,7 +421,10 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
         if !self.activityIndicator.isHidden {
             contentLeadingWidth = max(contentLeadingWidth, indicatorSize.width + activityIndicatorSpacing)
         }
-        let contentTrailingWidth: CGFloat = hasVisibleStatus ? (statusSpacing + statusSize.width) : 0.0
+        var contentTrailingWidth: CGFloat = hasVisibleStatus ? (statusSpacing + statusSize.width) : 0.0
+        if hasVisibleGhost {
+            contentTrailingWidth += ghostSpacing + ghostSize.width
+        }
         maxTitleWidth = min(maxTitleWidth, maxContentWidth - contentLeadingWidth - contentTrailingWidth)
         
         let titleSize = self.titleNode.updateLayout(CGSize(width: max(1.0, maxTitleWidth), height: size.height))
@@ -421,6 +460,12 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
         
         let activityIndicatorFrame = CGRect(origin: CGPoint(x: titleFrame.minX - indicatorSize.width - activityIndicatorSpacing, y: titleFrame.minY - 1.0), size: indicatorSize)
         transition.updateFrame(node: self.activityIndicator, frame: activityIndicatorFrame)
+        
+        // RealGram: the ghost right after the title; the status, when there is one, after the ghost.
+        let ghostFrame = CGRect(origin: CGPoint(x: titleFrame.maxX + ghostSpacing, y: floorToScreenPixels(titleFrame.midY - ghostSize.height / 2.0)), size: ghostSize)
+        transition.updateFrame(view: self.ghostView, frame: ghostFrame)
+        self.ghostView.alpha = self.title.activity ? 0.0 : 1.0
+        let statusOriginX = hasVisibleGhost ? (ghostFrame.maxX + statusSpacing) : (titleFrame.maxX + statusSpacing)
         
         if let peerStatus = self.title.peerStatus {
             let statusContent: EmojiStatusComponent.Content
@@ -460,7 +505,7 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
                 environment: {},
                 containerSize: statusSize
             )
-            titleCredibilityIconTransition.setFrame(view: titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: titleFrame.maxX + statusSpacing, y: floorToScreenPixels(titleFrame.midY - titleIconSize.height / 2.0)), size: titleIconSize))
+            titleCredibilityIconTransition.setFrame(view: titleCredibilityIconView, frame: CGRect(origin: CGPoint(x: statusOriginX, y: floorToScreenPixels(titleFrame.midY - titleIconSize.height / 2.0)), size: titleIconSize))
             titleCredibilityIconView.alpha = self.title.activity ? 0.0 : 1.0
         } else {
             if let titleCredibilityIconView = self.titleCredibilityIconView {
@@ -483,6 +528,9 @@ public final class ChatListTitleView: UIView, NavigationBarTitleView, Navigation
         }
         if !self.activityIndicator.isHidden {
             resultFrame = resultFrame.union(activityIndicatorFrame)
+        }
+        if hasVisibleGhost {
+            resultFrame = resultFrame.union(ghostFrame)
         }
         if hasVisibleStatus, let titleCredibilityIconView = self.titleCredibilityIconView {
             resultFrame = resultFrame.union(titleCredibilityIconView.frame)

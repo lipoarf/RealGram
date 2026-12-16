@@ -33,6 +33,7 @@ import AttachmentUI
 import MinimizedContainer
 import BrowserUI
 import NewsFeedSupport
+import RealGramUI
 
 final class UnauthorizedApplicationContext {
     let sharedContext: SharedAccountContextImpl
@@ -326,6 +327,16 @@ final class AuthorizedApplicationContext {
         }
         |> deliverOn(Queue.mainQueue())).start(next: { [weak self] messageList in
             if messageList.isEmpty {
+                return
+            }
+            
+            // RealGram: in the background there is no push to a re-signed build; RealGram posts the notifications.
+            if UIApplication.shared.applicationState != .active {
+                if let strongSelf = self {
+                    RealGramLocalNotifications.post(context: strongSelf.context, messageGroups: messageList.map { item in
+                        return (messages: item.0.map { EngineMessage($0) }, notify: item.2)
+                    })
+                }
                 return
             }
 

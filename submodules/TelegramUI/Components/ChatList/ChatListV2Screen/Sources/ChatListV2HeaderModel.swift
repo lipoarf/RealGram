@@ -180,8 +180,9 @@ final class ChatListV2HeaderModel {
                     isReorderingTabs,
                     peerStatus,
                     presentationDataSignal,
-                    storyPostingAvailable
-                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                    storyPostingAvailable,
+                    realGramGhostActiveSignal()
+                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable, realGramGhostActive in
                     guard let self else {
                         return
                     }
@@ -193,7 +194,8 @@ final class ChatListV2HeaderModel {
                         isReorderingTabs: isReorderingTabs,
                         peerStatus: peerStatus,
                         presentationData: presentationData,
-                        storyPostingAvailable: storyPostingAvailable
+                        storyPostingAvailable: storyPostingAvailable,
+                        realGramGhostActive: realGramGhostActive
                     )
                 })
             } else {
@@ -631,14 +633,14 @@ final class ChatListV2HeaderModel {
         isReorderingTabs: Bool,
         peerStatus: NetworkStatusTitle.Status?,
         presentationData: PresentationData,
-        storyPostingAvailable: Bool
+        storyPostingAvailable: Bool,
+        realGramGhostActive: Bool
     ) {
         let defaultTitle: String
         switch location {
         case let .chatList(groupId):
             if groupId == .root {
-                // RealGram: 👻 while ghost mode is on.
-                defaultTitle = presentationData.strings.DialogList_Title + (RealGramSettings.shared.values.isGhostActive ? " 👻" : "")
+                defaultTitle = presentationData.strings.DialogList_Title
             } else {
                 defaultTitle = presentationData.strings.ChatList_ArchivedChatsTitle
             }
@@ -831,6 +833,10 @@ final class ChatListV2HeaderModel {
                 self.proxyButton = nil
             }
             
+            // RealGram: the ghost icon after the title while ghost mode is on.
+            if case .chatList(.root) = self.location {
+                titleContent.isGhost = realGramGhostActive
+            }
             self.chatListTitle = titleContent
             if isRoot {
                 self.updateNetworkStatusAnnouncement(status: titleContent.activity ? titleContent.text : nil)
@@ -911,4 +917,18 @@ final class ChatListV2HeaderModel {
             UIAccessibility.post(notification: .announcement, argument: status)
         })
     }
+}
+
+
+/// RealGram: whether ghost mode is on, now and at every change of its switches.
+private func realGramGhostActiveSignal() -> Signal<Bool, NoError> {
+    return Signal { subscriber in
+        let disposable = RealGramSettings.shared.observe { values in
+            subscriber.putNext(values.isGhostActive)
+        }
+        return ActionDisposable {
+            disposable.dispose()
+        }
+    }
+    |> distinctUntilChanged
 }

@@ -969,10 +969,10 @@ extension ChatControllerImpl {
                             }
                         }
                         if let cachedUserData = peerView.cachedData as? CachedUserData {
-                            copyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)
+                            copyProtectionEnabled = realGramEffectiveCopyProtection(cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled))
                             myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled)
                         } else {
-                            copyProtectionEnabled = peer.isCopyProtectionEnabled
+                            copyProtectionEnabled = realGramEffectiveCopyProtection(peer.isCopyProtectionEnabled)
                         }
                         if let cachedGroupData = peerView.cachedData as? CachedGroupData {
                             if !cachedGroupData.botInfos.isEmpty {
@@ -1478,7 +1478,7 @@ extension ChatControllerImpl {
                     var disallowedGifts: TelegramDisallowedGifts?
                     var isManagedBot = false
                     if let peer = peerView.peers[peerView.peerId] {
-                        copyProtectionEnabled = peer.isCopyProtectionEnabled
+                        copyProtectionEnabled = realGramEffectiveCopyProtection(peer.isCopyProtectionEnabled)
                         if let cachedData = peerView.cachedData as? CachedUserData {
                             isManagedBot = cachedData.botManagerId != nil
                             gramAddress = cachedData.gramAddress
@@ -1867,7 +1867,10 @@ extension ChatControllerImpl {
                 if case let .customChatContents(customChatContents) = initialSubject {
                     switch customChatContents.kind {
                     case .hashTagSearch:
-                        break
+                        // RealGram: a list of messages with a title of its own (deleted messages).
+                        if let titledContents = customChatContents as? RealGramTitledChatContents {
+                            self.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(titledContents.realGramTitle))], subtitle: nil, isEnabled: false)
+                        }
                     case let .quickReplyMessageInput(shortcut, shortcutType):
                         switch shortcutType {
                         case .generic:

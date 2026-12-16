@@ -480,6 +480,12 @@ static NSString * _Nonnull getSingle(_PresentationStrings * _Nullable strings, N
             *isFound = false;
         }
     } else {
+        // RealGram: the app's name in every interface text, in every language. Not in a username or an address
+        // (`Settings.TipsUsername` is the channel "TelegramTips"), and keys are left as they are.
+        bool isNameOrAddress = [key hasSuffix:@"Username"] || [key rangeOfString:@"URL"].location != NSNotFound || [key rangeOfString:@"Url"].location != NSNotFound;
+        if (!isNameOrAddress && [result rangeOfString:@"Telegram"].location != NSNotFound) {
+            result = [result stringByReplacingOccurrencesOfString:@"Telegram" withString:@"RealGram"];
+        }
         if (isFound) {
             *isFound = true;
         }

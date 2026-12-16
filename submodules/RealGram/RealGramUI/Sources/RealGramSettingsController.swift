@@ -8,6 +8,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 private final class RealGramSettingsControllerArguments {
     let update: ((inout RealGramSettingsValues) -> Void) -> Void
@@ -18,13 +19,26 @@ private final class RealGramSettingsControllerArguments {
 }
 
 private enum RealGramSettingsSection: Int32 {
+    case ghost
+    case ghostParts
     case messages
     case notice
-    case ghost
+    case background
+    case protection
     case credit
 }
 
 private enum RealGramSettingsEntry: ItemListNodeEntry {
+    case ghostHeader(String)
+    case ghostMode(String, Bool)
+
+    case ghostPartsHeader(String)
+    case ghostNoReadReceipts(String, Bool, enabled: Bool)
+    case ghostNoOnline(String, Bool, enabled: Bool)
+    case ghostNoTyping(String, Bool, enabled: Bool)
+    case ghostNoStoryViews(String, Bool, enabled: Bool)
+    case ghostFooter(String)
+
     case messagesHeader(String)
     case saveDeletedMessages(String, Bool)
     case saveDeletedMedia(String, Bool, enabled: Bool)
@@ -35,22 +49,30 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     case sendNoticeGroups(String, Bool)
     case noticeFooter(String)
 
-    case ghostHeader(String)
-    case ghostNoReadReceipts(String, Bool)
-    case ghostNoOnline(String, Bool)
-    case ghostNoTyping(String, Bool)
-    case ghostFooter(String)
+    case backgroundHeader(String)
+    case backgroundNotifications(String, Bool)
+    case backgroundFooter(String)
+
+    case protectionHeader(String)
+    case bypassCopyProtection(String, Bool)
+    case protectionFooter(String)
 
     case credit(String)
 
     var section: ItemListSectionId {
         switch self {
+        case .ghostHeader, .ghostMode:
+            return RealGramSettingsSection.ghost.rawValue
+        case .ghostPartsHeader, .ghostNoReadReceipts, .ghostNoOnline, .ghostNoTyping, .ghostNoStoryViews, .ghostFooter:
+            return RealGramSettingsSection.ghostParts.rawValue
         case .messagesHeader, .saveDeletedMessages, .saveDeletedMedia, .saveEditHistory:
             return RealGramSettingsSection.messages.rawValue
         case .noticeHeader, .sendNoticePrivate, .sendNoticeGroups, .noticeFooter:
             return RealGramSettingsSection.notice.rawValue
-        case .ghostHeader, .ghostNoReadReceipts, .ghostNoOnline, .ghostNoTyping, .ghostFooter:
-            return RealGramSettingsSection.ghost.rawValue
+        case .backgroundHeader, .backgroundNotifications, .backgroundFooter:
+            return RealGramSettingsSection.background.rawValue
+        case .protectionHeader, .bypassCopyProtection, .protectionFooter:
+            return RealGramSettingsSection.protection.rawValue
         case .credit:
             return RealGramSettingsSection.credit.rawValue
         }
@@ -58,34 +80,52 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
-        case .messagesHeader:
-            return 0
-        case .saveDeletedMessages:
-            return 1
-        case .saveDeletedMedia:
-            return 2
-        case .saveEditHistory:
-            return 3
-        case .noticeHeader:
-            return 10
-        case .sendNoticePrivate:
-            return 11
-        case .sendNoticeGroups:
-            return 12
-        case .noticeFooter:
-            return 13
         case .ghostHeader:
-            return 20
+            return 0
+        case .ghostMode:
+            return 1
+        case .ghostPartsHeader:
+            return 10
         case .ghostNoReadReceipts:
-            return 21
+            return 11
         case .ghostNoOnline:
-            return 22
+            return 12
         case .ghostNoTyping:
-            return 23
+            return 13
+        case .ghostNoStoryViews:
+            return 14
         case .ghostFooter:
-            return 24
-        case .credit:
+            return 15
+        case .messagesHeader:
+            return 20
+        case .saveDeletedMessages:
+            return 21
+        case .saveDeletedMedia:
+            return 22
+        case .saveEditHistory:
+            return 23
+        case .noticeHeader:
             return 30
+        case .sendNoticePrivate:
+            return 31
+        case .sendNoticeGroups:
+            return 32
+        case .noticeFooter:
+            return 33
+        case .backgroundHeader:
+            return 35
+        case .backgroundNotifications:
+            return 36
+        case .backgroundFooter:
+            return 37
+        case .protectionHeader:
+            return 40
+        case .bypassCopyProtection:
+            return 41
+        case .protectionFooter:
+            return 42
+        case .credit:
+            return 50
         }
     }
 
@@ -96,52 +136,78 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramSettingsControllerArguments
         switch self {
-        case let .messagesHeader(text), let .noticeHeader(text), let .ghostHeader(text):
+        case let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .backgroundHeader(text), let .protectionHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .noticeFooter(text), let .ghostFooter(text), let .credit(text):
+        case let .ghostFooter(text), let .noticeFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .credit(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .ghostMode(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
+                arguments.update { $0.ghostEnabled = value }
+            }
+        case let .ghostNoReadReceipts(title, value, enabled):
+            return self.switchItem(presentationData, title, value, enabled: enabled) { value in
+                arguments.update { $0.ghostHidesReadReceipts = value }
+            }
+        case let .ghostNoOnline(title, value, enabled):
+            return self.switchItem(presentationData, title, value, enabled: enabled) { value in
+                arguments.update { $0.ghostHidesOnline = value }
+            }
+        case let .ghostNoTyping(title, value, enabled):
+            return self.switchItem(presentationData, title, value, enabled: enabled) { value in
+                arguments.update { $0.ghostHidesTyping = value }
+            }
+        case let .ghostNoStoryViews(title, value, enabled):
+            return self.switchItem(presentationData, title, value, enabled: enabled) { value in
+                arguments.update { $0.ghostHidesStoryViews = value }
+            }
         case let .saveDeletedMessages(title, value):
-            return self.switchItem(presentationData, title, value) { value in
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
                 arguments.update { $0.saveDeletedMessages = value }
             }
         case let .saveDeletedMedia(title, value, enabled):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, sectionId: self.section, style: .blocks, updated: { value in
+            return self.switchItem(presentationData, title, value, enabled: enabled) { value in
                 arguments.update { $0.saveDeletedMedia = value }
-            })
+            }
         case let .saveEditHistory(title, value):
-            return self.switchItem(presentationData, title, value) { value in
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
                 arguments.update { $0.saveEditHistory = value }
             }
         case let .sendNoticePrivate(title, value):
-            return self.switchItem(presentationData, title, value) { value in
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
                 arguments.update { $0.sendDeletionNotice = value }
             }
         case let .sendNoticeGroups(title, value):
-            return self.switchItem(presentationData, title, value) { value in
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
                 arguments.update { $0.sendDeletionNoticeInGroups = value }
             }
-        case let .ghostNoReadReceipts(title, value):
-            return self.switchItem(presentationData, title, value) { value in
-                arguments.update { $0.ghostNoReadReceipts = value }
+        case let .backgroundNotifications(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
+                arguments.update { $0.backgroundNotifications = value }
             }
-        case let .ghostNoOnline(title, value):
-            return self.switchItem(presentationData, title, value) { value in
-                arguments.update { $0.ghostNoOnline = value }
-            }
-        case let .ghostNoTyping(title, value):
-            return self.switchItem(presentationData, title, value) { value in
-                arguments.update { $0.ghostNoTyping = value }
+        case let .bypassCopyProtection(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true) { value in
+                arguments.update { $0.bypassCopyProtection = value }
             }
         }
     }
 
-    private func switchItem(_ presentationData: ItemListPresentationData, _ title: String, _ value: Bool, _ updated: @escaping (Bool) -> Void) -> ListViewItem {
-        return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: updated)
+    private func switchItem(_ presentationData: ItemListPresentationData, _ title: String, _ value: Bool, enabled: Bool, _ updated: @escaping (Bool) -> Void) -> ListViewItem {
+        return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, sectionId: self.section, style: .blocks, updated: updated)
     }
 }
 
 private func realGramSettingsEntries(strings: RealGramStringsTable, values: RealGramSettingsValues) -> [RealGramSettingsEntry] {
     var entries: [RealGramSettingsEntry] = []
+
+    entries.append(.ghostHeader(strings.ghostHeader))
+    entries.append(.ghostMode(strings.ghostMode, values.ghostEnabled))
+
+    entries.append(.ghostPartsHeader(strings.ghostPartsHeader))
+    entries.append(.ghostNoReadReceipts(strings.ghostNoReadReceipts, values.ghostHidesReadReceipts, enabled: values.ghostEnabled))
+    entries.append(.ghostNoOnline(strings.ghostNoOnline, values.ghostHidesOnline, enabled: values.ghostEnabled))
+    entries.append(.ghostNoTyping(strings.ghostNoTyping, values.ghostHidesTyping, enabled: values.ghostEnabled))
+    entries.append(.ghostNoStoryViews(strings.ghostNoStoryViews, values.ghostHidesStoryViews, enabled: values.ghostEnabled))
+    entries.append(.ghostFooter(strings.ghostFooter))
 
     entries.append(.messagesHeader(strings.messagesHeader))
     entries.append(.saveDeletedMessages(strings.saveDeletedMessages, values.saveDeletedMessages))
@@ -153,11 +219,13 @@ private func realGramSettingsEntries(strings: RealGramStringsTable, values: Real
     entries.append(.sendNoticeGroups(strings.sendNoticeGroups, values.sendDeletionNoticeInGroups))
     entries.append(.noticeFooter("\(strings.noticeFooterPrefix)\n«\(RealGramTexts.deletionNotice)»"))
 
-    entries.append(.ghostHeader(strings.ghostHeader))
-    entries.append(.ghostNoReadReceipts(strings.ghostNoReadReceipts, values.ghostNoReadReceipts))
-    entries.append(.ghostNoOnline(strings.ghostNoOnline, values.ghostNoOnline))
-    entries.append(.ghostNoTyping(strings.ghostNoTyping, values.ghostNoTyping))
-    entries.append(.ghostFooter(strings.ghostFooter))
+    entries.append(.backgroundHeader(strings.backgroundHeader))
+    entries.append(.backgroundNotifications(strings.backgroundNotifications, values.backgroundNotifications))
+    entries.append(.backgroundFooter(strings.backgroundFooter))
+
+    entries.append(.protectionHeader(strings.protectionHeader))
+    entries.append(.bypassCopyProtection(strings.bypassCopyProtection, values.bypassCopyProtection))
+    entries.append(.protectionFooter(strings.protectionFooter))
 
     entries.append(.credit(RealGramTexts.credit))
 
@@ -195,23 +263,6 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
     return ItemListController(context: context, state: signal)
 }
 
-/// The Settings row's icon: a white «R» on RealGram's violet, the size of Telegram's settings icons.
-public let realGramSettingsIcon: UIImage? = generateImage(CGSize(width: 30.0, height: 30.0), rotatedContext: { size, context in
-    let bounds = CGRect(origin: CGPoint(), size: size)
-    context.clear(bounds)
-    context.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: 7.0).cgPath)
-    context.clip()
-    var locations: [CGFloat] = [0.0, 1.0]
-    let colors = [UIColor(rgb: 0x9B5CFF).cgColor, UIColor(rgb: 0x5A30D2).cgColor] as CFArray
-    if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: &locations) {
-        context.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: 0.0, y: size.height), options: [])
-    }
-    UIGraphicsPushContext(context)
-    let text = NSAttributedString(string: "R", attributes: [
-        .font: UIFont.systemFont(ofSize: 19.0, weight: .bold),
-        .foregroundColor: UIColor.white
-    ])
-    let textSize = text.size()
-    text.draw(at: CGPoint(x: (size.width - textSize.width) / 2.0, y: (size.height - textSize.height) / 2.0))
-    UIGraphicsPopContext()
-})
+/// The Settings row's icons (vector-drawn, see `RealGramIcons`).
+public let realGramSettingsIcon: UIImage = RealGramIcons.realGramSettingsIcon
+public let realGramGhostSettingsIcon: UIImage = RealGramIcons.ghostSettingsIcon

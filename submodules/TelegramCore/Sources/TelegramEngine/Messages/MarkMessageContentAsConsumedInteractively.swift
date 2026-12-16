@@ -1,5 +1,6 @@
 import Foundation
 import Postbox
+import RealGramCore
 internal import TelegramApi
 import SwiftSignalKit
 
@@ -37,7 +38,8 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                                     }
                                 }
                             }
-                        } else {
+                        } else if !RealGramSettings.shared.values.ghostNoReadReceipts {
+                            // RealGram: ghost mode sends no "listened" mark (the message still counts as played here).
                             addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                         }
                     }

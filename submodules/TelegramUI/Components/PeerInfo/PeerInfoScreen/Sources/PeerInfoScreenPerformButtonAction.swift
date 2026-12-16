@@ -15,6 +15,7 @@ import AlertComponent
 import WalletContext
 import WalletSendScreen
 import PeerInfoData
+import RealGramUI
 
 extension PeerInfoScreenNode {
     func performButtonAction(key: PeerInfoHeaderButtonKey, buttonNode: PeerInfoHeaderButtonNode?, gesture: ContextGesture?) {
@@ -478,6 +479,39 @@ extension PeerInfoScreenNode {
                         self?.performButtonAction(key: .discussion, buttonNode: nil, gesture: nil)
                     })))
                 }
+                
+                // RealGram: the chat's kept deleted messages, and its ID.
+                let realGramStrings = RealGramStrings.s(presentationData)
+                if strongSelf.peerId.namespace != Namespaces.Peer.SecretChat {
+                    items.append(.action(ContextMenuActionItem(text: realGramStrings.deletedMessages, icon: { theme in
+                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self else {
+                            return
+                        }
+                        self.controller?.push(realGramDeletedMessagesController(context: self.context, peerId: self.peerId))
+                    })))
+                }
+                items.append(.action(ContextMenuActionItem(text: realGramStrings.copyPeerId, icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, f in
+                    f(.dismissWithoutContent)
+                    guard let self else {
+                        return
+                    }
+                    let rawId = self.peerId.id._internalGetInt64Value()
+                    let idText: String
+                    if self.peerId.namespace == Namespaces.Peer.CloudChannel {
+                        idText = "-100\(rawId)"
+                    } else if self.peerId.namespace == Namespaces.Peer.CloudGroup {
+                        idText = "-\(rawId)"
+                    } else {
+                        idText = "\(rawId)"
+                    }
+                    UIPasteboard.general.string = idText
+                    self.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: realGramStrings.peerIdCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+                })))
                 
                 if case let .user(user) = peer {
                     if user.botInfo == nil && strongSelf.data?.encryptionKeyFingerprint == nil && !user.isDeleted {

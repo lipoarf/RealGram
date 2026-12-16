@@ -1355,7 +1355,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
                             })
                         })))
                         
-                        if let peer = message.peers[message.id.peerId], peer.isCopyProtectionEnabled {
+                        if let peer = message.peers[message.id.peerId], realGramEffectiveCopyProtection(peer.isCopyProtectionEnabled) {
                             
                         } else if message.containsSecretMedia {
                             

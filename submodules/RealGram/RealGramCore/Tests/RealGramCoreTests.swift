@@ -160,4 +160,23 @@ final class RealGramEditHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.versions(peerKey: 1, namespace: 0, messageId: 11), [])
         XCTAssertEqual(try RealGramEditHistoryStore(path: path).versions(peerKey: 2, namespace: 0, messageId: 10).map(\.text), ["y"])
     }
+
+    func testVersionsAreCappedKeepingTheNewest() throws {
+        let store = try RealGramEditHistoryStore(path: temporaryPath())
+        for i in 0 ..< RealGramEditHistoryStore.maxVersionsPerMessage + 10 {
+            store.record(peerKey: 1, namespace: 0, messageId: 10, date: Int32(i), text: "v\(i)")
+        }
+        let versions = store.versions(peerKey: 1, namespace: 0, messageId: 10)
+        XCTAssertEqual(versions.count, RealGramEditHistoryStore.maxVersionsPerMessage)
+        XCTAssertEqual(versions.first?.text, "v10")
+        XCTAssertEqual(versions.last?.text, "v\(RealGramEditHistoryStore.maxVersionsPerMessage + 9)")
+    }
+
+    func testHasVersions() throws {
+        let store = try RealGramEditHistoryStore(path: temporaryPath())
+        XCTAssertFalse(store.hasVersions(peerKey: 1, namespace: 0, messageId: 10))
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 1, text: "x")
+        XCTAssertTrue(store.hasVersions(peerKey: 1, namespace: 0, messageId: 10))
+        XCTAssertFalse(store.hasVersions(peerKey: 1, namespace: 0, messageId: 11))
+    }
 }

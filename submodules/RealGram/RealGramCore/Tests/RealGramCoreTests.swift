@@ -1,0 +1,148 @@
+import Foundation
+import XCTest
+@testable import RealGramCore
+
+private func freshDefaults(_ name: String = #function) -> UserDefaults {
+    let suiteName = "realgram.tests.\(name).\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defaults.removePersistentDomain(forName: suiteName)
+    return defaults
+}
+
+private func temporaryPath() -> String {
+    return NSTemporaryDirectory() + "realgram-edits-\(UUID().uuidString).sqlite"
+}
+
+final class RealGramSettingsTests: XCTestCase {
+    func testDefaults() {
+        let settings = RealGramSettings(defaults: freshDefaults())
+        XCTAssertEqual(settings.values, .defaults)
+        let d = RealGramSettingsValues.defaults
+        XCTAssertTrue(d.saveDeletedMessages)
+        XCTAssertTrue(d.saveDeletedMedia)
+        XCTAssertTrue(d.saveEditHistory)
+        XCTAssertTrue(d.sendDeletionNotice)
+        XCTAssertFalse(d.sendDeletionNoticeInGroups)
+        XCTAssertFalse(d.ghostNoReadReceipts)
+        XCTAssertFalse(d.ghostNoOnline)
+        XCTAssertFalse(d.ghostNoTyping)
+        XCTAssertFalse(d.isGhostActive)
+    }
+
+    func testUpdatePersists() {
+        let defaults = freshDefaults()
+        let settings = RealGramSettings(defaults: defaults)
+        settings.update { $0.ghostNoOnline = true }
+        XCTAssertTrue(settings.values.ghostNoOnline)
+        XCTAssertTrue(settings.values.isGhostActive)
+        XCTAssertTrue(RealGramSettings(defaults: defaults).values.ghostNoOnline)
+    }
+
+    func testObserveDeliversCurrentAndUpdates() {
+        let settings = RealGramSettings(defaults: freshDefaults())
+        var received: [Bool] = []
+        let disposable = settings.observe { received.append($0.ghostNoTyping) }
+        settings.update { $0.ghostNoTyping = true }
+        disposable.dispose()
+        settings.update { $0.ghostNoTyping = false }
+        XCTAssertEqual(received, [false, true])
+    }
+}
+
+final class RealGramTextsTests: XCTestCase {
+    func testExactTexts() {
+        XCTAssertEqual(RealGramTexts.deletionNotice, "🗑 Удалённое сообщение сохранено через систему RealGram · разработал Masezev")
+        XCTAssertEqual(RealGramTexts.credit, "RealGram · разработал Masezev")
+    }
+}
+
+final class RealGramArchivePolicyTests: XCTestCase {
+    func testShouldArchive() {
+        XCTAssertTrue(RealGramArchivePolicy.shouldArchive(isIncoming: true, namespace: 0, isService: false, isSecretChat: false))
+        XCTAssertFalse(RealGramArchivePolicy.shouldArchive(isIncoming: false, namespace: 0, isService: false, isSecretChat: false))
+        XCTAssertFalse(RealGramArchivePolicy.shouldArchive(isIncoming: true, namespace: 1, isService: false, isSecretChat: false))
+        XCTAssertFalse(RealGramArchivePolicy.shouldArchive(isIncoming: true, namespace: 0, isService: true, isSecretChat: false))
+        XCTAssertFalse(RealGramArchivePolicy.shouldArchive(isIncoming: true, namespace: 0, isService: false, isSecretChat: true))
+    }
+
+    func testShouldNotify() {
+        var s = RealGramSettingsValues.defaults
+        XCTAssertTrue(RealGramArchivePolicy.shouldNotify(kind: .privateChat, canWrite: true, settings: s))
+        XCTAssertFalse(RealGramArchivePolicy.shouldNotify(kind: .group, canWrite: true, settings: s))
+        XCTAssertFalse(RealGramArchivePolicy.shouldNotify(kind: .channel, canWrite: true, settings: s))
+        XCTAssertFalse(RealGramArchivePolicy.shouldNotify(kind: .privateChat, canWrite: false, settings: s))
+        s.sendDeletionNoticeInGroups = true
+        XCTAssertTrue(RealGramArchivePolicy.shouldNotify(kind: .group, canWrite: true, settings: s))
+        XCTAssertFalse(RealGramArchivePolicy.shouldNotify(kind: .channel, canWrite: true, settings: s))
+        s.sendDeletionNotice = false
+        XCTAssertFalse(RealGramArchivePolicy.shouldNotify(kind: .privateChat, canWrite: true, settings: s))
+        XCTAssertTrue(RealGramArchivePolicy.shouldNotify(kind: .group, canWrite: true, settings: s))
+    }
+}
+
+final class RealGramNoticeThrottleTests: XCTestCase {
+    func testThrottleBatches() {
+        let throttle = RealGramNoticeThrottle()
+        var results: [Double?] = []
+        for i in 0 ..< 100 {
+            results.append(throttle.register(peerKey: 1, now: Double(i) * 0.029))
+        }
+        XCTAssertEqual(results[0], 3.0)
+        XCTAssertTrue(results.dropFirst().allSatisfy { $0 == nil })
+    }
+
+    func testThrottleMinInterval() {
+        let throttle = RealGramNoticeThrottle()
+        XCTAssertEqual(throttle.register(peerKey: 1, now: 0), 3.0)
+        throttle.markSent(peerKey: 1, at: 3)
+        XCTAssertEqual(throttle.register(peerKey: 1, now: 10), 33.0)
+        XCTAssertNil(throttle.register(peerKey: 1, now: 11))
+        XCTAssertEqual(throttle.register(peerKey: 2, now: 10), 13.0)
+        throttle.markSent(peerKey: 1, at: 33)
+        XCTAssertEqual(throttle.register(peerKey: 1, now: 70), 73.0)
+    }
+}
+
+final class RealGramPendingNoticesTests: XCTestCase {
+    func testPendingNoticesSurviveReloadAndDrainOnce() {
+        let defaults = freshDefaults()
+        let pending = RealGramPendingNotices(defaults: defaults)
+        pending.add(peerKey: 5)
+        pending.add(peerKey: 5)
+        pending.add(peerKey: 7)
+        let reloaded = RealGramPendingNotices(defaults: defaults)
+        XCTAssertEqual(Set(reloaded.drain()), Set([5, 7]))
+        XCTAssertEqual(reloaded.drain(), [])
+        XCTAssertEqual(pending.drain(), [])
+    }
+}
+
+final class RealGramEditHistoryStoreTests: XCTestCase {
+    func testSameTextIsNotRecorded() throws {
+        let store = try RealGramEditHistoryStore(path: temporaryPath())
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 1, text: "a")
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 2, text: "a")
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 3, text: "b")
+        XCTAssertEqual(store.versions(peerKey: 1, namespace: 0, messageId: 10).map(\.text), ["a", "b"])
+    }
+
+    func testVersionsOrdered() throws {
+        let store = try RealGramEditHistoryStore(path: temporaryPath())
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 5, text: "later")
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 3, text: "earlier")
+        XCTAssertEqual(store.versions(peerKey: 1, namespace: 0, messageId: 10), [
+            RealGramEditVersion(date: 3, text: "earlier"),
+            RealGramEditVersion(date: 5, text: "later")
+        ])
+    }
+
+    func testVersionsAreKeyedByMessage() throws {
+        let path = temporaryPath()
+        let store = try RealGramEditHistoryStore(path: path)
+        store.record(peerKey: 1, namespace: 0, messageId: 10, date: 1, text: "x")
+        store.record(peerKey: 2, namespace: 0, messageId: 10, date: 1, text: "y")
+        XCTAssertEqual(store.versions(peerKey: 1, namespace: 0, messageId: 10).map(\.text), ["x"])
+        XCTAssertEqual(store.versions(peerKey: 1, namespace: 0, messageId: 11), [])
+        XCTAssertEqual(try RealGramEditHistoryStore(path: path).versions(peerKey: 2, namespace: 0, messageId: 10).map(\.text), ["y"])
+    }
+}

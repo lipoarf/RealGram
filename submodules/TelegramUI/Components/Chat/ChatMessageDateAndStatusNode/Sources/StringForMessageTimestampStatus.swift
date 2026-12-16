@@ -6,6 +6,7 @@ import TelegramStringFormatting
 import TextFormat
 import LocalizedPeerData
 import AccountContext
+import RealGramCore
 
 public enum MessageTimestampStatusFormat {
     case full
@@ -166,6 +167,10 @@ public func stringForMessageTimestampStatus(
     var dateText = stringForMessageTimestamp(timestamp: timestamp, dateTimeFormat: dateTimeFormat)
     if timestamp == scheduleWhenOnlineTimestamp {
         dateText = "         "
+    }
+    // RealGram: a kept copy of a message someone deleted.
+    if message._asMessage().realGramDeletedAttribute != nil {
+        dateText = "\(RealGramTexts.deletedLabel(languageCode: strings.baseLanguageCode)) \(dateText)"
     }
     
     if let repeatPeriod = message.scheduleRepeatPeriod {

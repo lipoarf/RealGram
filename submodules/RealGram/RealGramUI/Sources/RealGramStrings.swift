@@ -18,7 +18,6 @@ public struct RealGramStringsTable {
     public let ghostNoOnline: String
     public let ghostNoTyping: String
     public let ghostFooter: String
-    public let deletedLabel: String
     public let editHistory: String
     public let editHistoryCurrent: String
 }
@@ -44,7 +43,6 @@ public enum RealGramStrings {
         ghostNoOnline: "Не показывать «в сети»",
         ghostNoTyping: "Не показывать «печатает»",
         ghostFooter: "Отправка своего сообщения в чат сервер всё равно считает прочтением.",
-        deletedLabel: "🗑 удалено",
         editHistory: "История правок",
         editHistoryCurrent: "сейчас"
     )
@@ -64,7 +62,6 @@ public enum RealGramStrings {
         ghostNoOnline: "Don't Show Online",
         ghostNoTyping: "Don't Show Typing",
         ghostFooter: "Sending a message to a chat still marks it as read on the server.",
-        deletedLabel: "🗑 deleted",
         editHistory: "Edit History",
         editHistoryCurrent: "now"
     )

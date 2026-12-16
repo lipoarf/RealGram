@@ -1,16 +1,61 @@
 # RealGram
 
-Форк [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) (GPLv2) с функциями RealGram.
-Функционал RealGram разработал Masezev.
+RealGram — форк [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) (лицензия GPLv2: исходники
+RealGram тоже распространяются под GPLv2). Функционал RealGram разработал Masezev.
 
-Полная инструкция — в конце работы (Task 9 плана `docs/superpowers/plans/2026-12-16-realgram.md`).
+## Что умеет
 
-## Сборка (кратко)
+- **Удалённые сообщения остаются.** Когда собеседник удаляет сообщение, у вас остаётся его копия: приглушённая,
+  с пометкой «🗑 удалено» у времени. Фото, видео и голосовые остаются, если успели загрузиться. «Удалить» в меню
+  убирает копию навсегда.
+- **Уведомление в чат.** Об удалении в чат уходит сообщение
+  «🗑 Удалённое сообщение сохранено через систему RealGram · разработал Masezev» — одно на пачку удалений и не чаще
+  раза в 30 секунд на чат. В личных чатах включено, в группах выключено, в каналы — никогда.
+- **История правок.** У изменённого сообщения в меню есть «История правок»: все прошлые тексты с временем.
+- **Режим призрака.** По отдельности: не отправлять «прочитано», не показывать «в сети», не показывать «печатает».
+  Пока включён — в заголовке «Чаты» значок 👻.
+- **Настройки ▸ RealGram** — все переключатели.
 
-1. Codemagic → приложение из этого репозитория → Environment variables → группа `realgram`:
-   `REALGRAM_BUNDLE_ID`, `TG_API_ID`, `TG_API_HASH` (Secure).
-2. Запустить workflow `realgram-ipa` → скачать `RealGram.ipa`.
-3. Подписать в esign **на тот же bundle ID**, что в `REALGRAM_BUNDLE_ID`.
+## Сборка в Codemagic
 
-Проверки скриптов (работают и на Windows в Git Bash): `bash realgram/check-fake-profiles.sh`,
-`bash realgram/check-configuration.sh`.
+1. Получите `api_id` и `api_hash`: https://my.telegram.org → API development tools.
+2. Загрузите этот репозиторий (ветка `realgram`) в свой приватный GitHub и добавьте его в Codemagic.
+3. Codemagic → приложение → Environment variables → группа **`realgram`**, все отмечены *Secure*:
+   - `REALGRAM_BUNDLE_ID` — bundle ID, на который будете подписывать (например `com.yourname.realgram`);
+   - `TG_API_ID`, `TG_API_HASH`.
+4. Запустите workflow **`realgram-ipa`** (до 120 минут, первая сборка самая долгая; дальше помогает кэш).
+   Результат — `RealGram.ipa` в артефактах.
+5. Тесты логики RealGram — workflow **`realgram-tests`**.
+
+Если сборка не укладывается в 120 минут дважды подряд, добавьте переменную `REALGRAM_CONFIGURATION=debug_arm64`.
+
+## Подпись в esign
+
+- Подписывайте **на тот же bundle ID**, что в `REALGRAM_BUNDLE_ID`.
+- Если в вашем сертификате/профиле есть App Group `group.<bundle ID>` — всё работает полностью.
+- Если App Group нет — RealGram всё равно запустится (данные хранятся в собственной папке приложения), но
+  расширения (текст в push-уведомлениях, «Поделиться», виджеты) работать не будут.
+- IPA из Codemagic подписан фейковым сертификатом Telegram из исходников; без переподписи он не установится.
+
+## Ограничения
+
+- Всё сохранённое хранится только на этом iPhone.
+- Если вы сами удалите чужое сообщение **с другого своего устройства**, Telegram присылает такое же событие, как при
+  удалении собеседником: RealGram сохранит его и отправит уведомление.
+- Отправка своего сообщения в чат сервер считает прочтением даже в режиме призрака. Чаты, прочитанные в режиме
+  призрака, отметятся прочитанными у собеседника только при следующем прочтении нового сообщения.
+- Секретные чаты не затрагиваются.
+- Неофициальный клиент с режимом призрака и авто-сообщениями может привести к ограничениям аккаунта со стороны
+  Telegram.
+
+## Для разработчика
+
+- Код RealGram: `submodules/RealGram/RealGramCore` (логика, host-тесты), `submodules/RealGram/RealGramUI` (экраны),
+  `submodules/TelegramCore/Sources/RealGram` (архиватор, уведомления, история правок). Вставки в код Telegram
+  помечены комментарием `RealGram`: `git grep -n "RealGram" -- submodules Telegram`.
+- Дизайн и план: `docs/superpowers/specs/2026-12-16-realgram-design.md`,
+  `docs/superpowers/plans/2026-12-16-realgram.md`.
+- Проверки скриптов сборки (работают в Git Bash на Windows): `bash realgram/check-fake-profiles.sh`,
+  `bash realgram/check-configuration.sh`.
+- Подтянуть новую версию Telegram: `git fetch upstream` и слить нужный коммит; конфликты будут только в местах с
+  пометкой `RealGram`.

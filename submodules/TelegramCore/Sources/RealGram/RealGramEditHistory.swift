@@ -1,5 +1,6 @@
 import Foundation
 import Postbox
+import SwiftSignalKit
 import RealGramCore
 
 /// The account's store of earlier message texts (beside its Postbox media directory).

@@ -18,9 +18,9 @@ on:
           - release_arm64
           - debug_arm64
       runner:
-        description: "Образ macOS (нужен Xcode 27.x)"
+        description: "Образ macOS с Xcode 27 (xcode-27; xcode-27-xlarge — платный большой раннер)"
         type: string
-        default: macos-26
+        default: xcode-27
 
 jobs:
   build:
@@ -50,11 +50,14 @@ jobs:
       - name: Select Xcode 27
         run: |
           ls -d /Applications/Xcode*.app || true
+          # Prefer 27.1 (versions.json), else any 27.x; install folder names differ between images.
           XCODE=""
-          for candidate in /Applications/Xcode_27.1*.app /Applications/Xcode_27*.app; do
-            if [ -d "$candidate" ]; then
-              XCODE="$candidate"
-            fi
+          for candidate in /Applications/Xcode*.app; do
+            version="$(defaults read "$candidate/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)"
+            case "$version" in
+              27.1*) XCODE="$candidate"; break ;;
+              27*) [ -z "$XCODE" ] && XCODE="$candidate" ;;
+            esac
           done
           if [ -z "$XCODE" ]; then
             echo "::error::На образе ${{ inputs.runner }} нет Xcode 27. Запустите с другим образом (поле runner) или соберите в Codemagic."

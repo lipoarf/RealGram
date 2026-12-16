@@ -59,6 +59,8 @@ jobs:
               27*) [ -z "$XCODE" ] && XCODE="$candidate" ;;
             esac
           done
+          # Images link versions to one another (Xcode_27.1.0.app -> Xcode_27.1.app): select the real folder.
+          [ -n "$XCODE" ] && XCODE="$(cd "$XCODE" && pwd -P)"
           if [ -z "$XCODE" ]; then
             echo "::error::На образе ${{ inputs.runner }} нет Xcode 27. Запустите с другим образом (поле runner) или соберите в Codemagic."
             exit 1
@@ -70,12 +72,17 @@ jobs:
       - name: Free disk space
         run: |
           df -h /
-          SELECTED="$(dirname "$(dirname "$(xcode-select -p)")")"
+          SELECTED="$(cd "$(xcode-select -p)/../.." && pwd -P)"
+          echo "Keeping $SELECTED"
           for app in /Applications/Xcode*.app; do
-            if [ "$app" != "$SELECTED" ]; then
+            if [ -L "$app" ]; then
+              continue  # a link to another version: removing it frees nothing, and it may point at the selected one
+            fi
+            if [ "$(cd "$app" && pwd -P)" != "$SELECTED" ]; then
               sudo rm -rf "$app"
             fi
           done
+          xcodebuild -version  # fails here if the selected Xcode was removed
           sudo rm -rf "$HOME/Library/Android" /usr/local/share/dotnet "$HOME/.dotnet" /usr/local/lib/node_modules || true
           df -h /
 

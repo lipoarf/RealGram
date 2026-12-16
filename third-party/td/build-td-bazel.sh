@@ -16,14 +16,26 @@ options="$options -DOPENSSL_CRYPTO_LIBRARY=${openssl_crypto_library}"
 options="$options -DOPENSSL_INCLUDE_DIR=${OPENSSL_DIR}/src/include"
 options="$options -DCMAKE_BUILD_TYPE=Release"
 options="$options -DIOS_DEPLOYMENT_TARGET=13.0"
+# RealGram: never compile through ccache. TDLib's CMake finds ccache in its own search prefixes
+# (Homebrew's /opt/homebrew on CI Macs) and launches it by bare name, which this genrule's PATH
+# cannot run. CCACHE_FOUND=OFF skips the lookup; the pass-through shim covers a TDLib version
+# that finds ccache another way.
+options="$options -DCCACHE_FOUND=OFF"
+CCACHE_SHIM_DIR="$BUILD_DIR/ccache-shim"
+mkdir -p "$CCACHE_SHIM_DIR"
+printf '#!/bin/sh\nexec "$@"\n' > "$CCACHE_SHIM_DIR/ccache"
+chmod +x "$CCACHE_SHIM_DIR/ccache"
+export PATH="$CCACHE_SHIM_DIR:$PATH"
+# sysctl lives in /usr/sbin, outside the genrule's PATH.
+CORE_COUNT="$(getconf _NPROCESSORS_ONLN)"
 
 cd "$BUILD_DIR"
 
 # Generate source files
 mkdir native-build
 cd native-build
-cmake -DTD_GENERATE_SOURCE_FILES=ON ../td
-cmake --build . -- -j$(sysctl -n hw.ncpu)
+cmake -DTD_GENERATE_SOURCE_FILES=ON -DCCACHE_FOUND=OFF ../td
+cmake --build . -- -j"$CORE_COUNT"
 cd ..
 
 if [ "$ARCH" = "arm64" ]; then
@@ -54,4 +66,4 @@ echo "set(CMAKE_SYSTEM_PROCESSOR aarch64)" >> toolchain.cmake
 echo "set(CMAKE_C_COMPILER $(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang)" >> toolchain.cmake
 
 cmake -G"Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=toolchain.cmake -DCMAKE_OSX_SYSROOT=${IOS_SYSROOT[0]} ../td $options
-make tde2e -j$(sysctl -n hw.ncpu)
+make tde2e -j"$CORE_COUNT"

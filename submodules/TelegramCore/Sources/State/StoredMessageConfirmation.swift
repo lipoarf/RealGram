@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import RealGramCore
 internal import TelegramApi
 import MtProtoKit
 
@@ -268,7 +269,15 @@ func confirmStoredMessagesOnce(accountPeerId: PeerId, postbox: Postbox, source: 
 ///
 /// Returns the ids it deleted: the private-chat and basic-group ones, then the channel ones, each in the order given.
 @discardableResult
-func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: MediaBox, ids: [MessageId]) -> [MessageId] {
+func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: MediaBox, accountPeerId: PeerId, ids: [MessageId]) -> [MessageId] {
+    // RealGram: a message found gone here was deleted while this device missed the update; keep it as the replay does.
+    let realGramArchive = RealGramDeletionArchiver.archive(transaction: transaction, ids: ids, now: Int32(Date().timeIntervalSince1970))
+    if !realGramArchive.archivedPeerIds.isEmpty {
+        let pending = RealGramPendingNotices.forAccount(accountPeerKey: accountPeerId.toInt64())
+        for peerId in realGramArchive.archivedPeerIds {
+            pending.add(peerKey: peerId.toInt64())
+        }
+    }
     var regularIds: [MessageId] = []
     var channelIds: [MessageId] = []
     for id in ids {
@@ -284,6 +293,7 @@ func deleteStoredMessagesAsReceivedDeletion(transaction: Transaction, mediaBox: 
         transaction.deleteMessages(regularIds, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })
+        resourceIds.removeAll(where: { realGramArchive.keptMediaResourceIds.contains($0) })
         if !resourceIds.isEmpty {
             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
         }
@@ -326,7 +336,7 @@ func applyStoredMessageConfirmation(transaction: Transaction, accountPeerId: Pee
         }
     }
 
-    let deletedIds = deleteStoredMessagesAsReceivedDeletion(transaction: transaction, mediaBox: mediaBox, ids: missingIds)
+    let deletedIds = deleteStoredMessagesAsReceivedDeletion(transaction: transaction, mediaBox: mediaBox, accountPeerId: accountPeerId, ids: missingIds)
     if !refreshed.isEmpty {
         updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: confirmation.peers)
         let _ = transaction.addMessages(refreshed, location: .Random)

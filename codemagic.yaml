@@ -80,4 +80,5 @@ workflows:
             test \
             --configurationPath="$HOME/realgram-configuration.json" \
             --codesigningInformationPath="$HOME/realgram-codesigning" \
-            --target //submodules/RealGram/RealGramCore:RealGramCoreTests
+            --target //submodules/RealGram/RealGramCore:RealGramCoreTests \
+            --target //submodules/TelegramCore:TelegramCoreTests

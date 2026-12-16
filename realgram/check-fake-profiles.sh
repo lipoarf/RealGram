@@ -9,6 +9,10 @@ for f in "$OUT"/profiles/*.mobileprovision; do
   plist="$(openssl smime -inform der -verify -noverify -in "$f" 2>/dev/null)"
   echo "$plist" | grep -q "C67CF9S4VU.com.example.realgramcheck" || { echo "FAIL: $f lacks new application-identifier"; exit 1; }
   if echo "$plist" | grep -q "ph.telegra.Telegraph"; then echo "FAIL: $f still names ph.telegra.Telegraph"; exit 1; fi
+  # rules_apple refuses a profile whose ExpirationDate is in the past.
+  expires="$(echo "$plist" | grep -A1 "<key>ExpirationDate</key>" | sed -n 's/.*<date>\(.*\)<\/date>.*/\1/p')"
+  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [[ "$expires" > "$now" ]] || { echo "FAIL: $f expires $expires (now $now)"; exit 1; }
   count=$((count+1))
 done
 [ -f "$OUT/certs/SelfSigned.p12" ] || { echo "FAIL: certs not copied"; exit 1; }

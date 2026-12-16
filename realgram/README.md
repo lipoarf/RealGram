@@ -23,11 +23,13 @@ RealGram тоже распространяются под GPLv2). Функцио
 3. Codemagic → приложение → Environment variables → группа **`realgram`**, все отмечены *Secure*:
    - `REALGRAM_BUNDLE_ID` — bundle ID, на который будете подписывать (например `com.yourname.realgram`);
    - `TG_API_ID`, `TG_API_HASH`.
-4. Запустите workflow **`realgram-ipa`** (до 120 минут, первая сборка самая долгая; дальше помогает кэш).
-   Результат — `RealGram.ipa` в артефактах.
+4. Запустите workflow **`realgram-ipa-fast`** — debug-сборка: без оптимизации всего модуля, LTO и dSYM, поэтому
+   заметно быстрее. IPA работает на телефоне, но крупнее и чуть медленнее release.
+   Release-сборка — workflow **`realgram-ipa`** (до 120 минут). Результат — `RealGram.ipa` в артефактах.
+   Обе сборки идут с `--continueOnError`: если что-то не компилируется, в логе будут все ошибки сразу, а не первая.
 5. Тесты логики RealGram — workflow **`realgram-tests`**.
 
-Если сборка не укладывается в 120 минут дважды подряд, добавьте переменную `REALGRAM_CONFIGURATION=debug_arm64`.
+Кэш Codemagic сохраняется только после успешной сборки, поэтому сборки после ошибки идут с нуля.
 
 ## Подпись в esign
 

@@ -59,7 +59,7 @@ enum RealGramDeletionArchiver {
                 tags: message.tags.subtracting([.pinned, .liveLocation]),
                 globalTags: [],
                 localTags: [],
-                forwardInfo: message.forwardInfo.flatMap(StoreMessageForwardInfo.init),
+                forwardInfo: message.forwardInfo.map(StoreMessageForwardInfo.init),
                 authorId: message.author?.id,
                 text: message.text,
                 attributes: attributes,

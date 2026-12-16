@@ -11,12 +11,12 @@ on:
   workflow_dispatch:
     inputs:
       configuration:
-        description: "Конфигурация сборки"
+        description: "Конфигурация: debug_arm64 быстрее, release_arm64 меньше и быстрее работает"
         type: choice
-        default: release_arm64
+        default: debug_arm64
         options:
-          - release_arm64
           - debug_arm64
+          - release_arm64
       runner:
         description: "Образ macOS с Xcode 27 (xcode-27; xcode-27-xlarge — платный большой раннер)"
         type: string
@@ -79,11 +79,12 @@ jobs:
           sudo rm -rf "$HOME/Library/Android" /usr/local/share/dotnet "$HOME/.dotnet" /usr/local/lib/node_modules || true
           df -h /
 
+      # Restored and saved apart, so that a failed build still saves what it compiled (see "Save Bazel cache").
       - name: Restore Bazel cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/telegram-bazel-cache
-          key: realgram-bazel-${{ inputs.runner }}-${{ inputs.configuration }}-${{ github.sha }}
+          key: realgram-bazel-${{ inputs.runner }}-${{ inputs.configuration }}-${{ github.run_id }}
           restore-keys: |
             realgram-bazel-${{ inputs.runner }}-${{ inputs.configuration }}-
 
@@ -113,12 +114,20 @@ jobs:
             --bazelUserRoot="/private/var/tmp/_bazel_realgram" \
             --cacheDir="$HOME/telegram-bazel-cache" \
             build \
+            --continueOnError \
             --configurationPath="$HOME/realgram-configuration.json" \
             --codesigningInformationPath="$HOME/realgram-codesigning" \
             --configuration="${{ inputs.configuration }}" \
             --buildNumber="$BUILD_NUMBER"
           mkdir -p "$GITHUB_WORKSPACE/build/artifacts"
           cp bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/build/artifacts/RealGram.ipa"
+
+      - name: Save Bazel cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: realgram-bazel-${{ inputs.runner }}-${{ inputs.configuration }}-${{ github.run_id }}
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,120 @@
+# RealGram — сборка IPA в GitHub Actions (запасной вариант к Codemagic).
+# Запуск вручную: вкладка Actions → "RealGram IPA" → Run workflow.
+# Секреты репозитория (Settings → Secrets and variables → Actions → New repository secret):
+#   REALGRAM_BUNDLE_ID — bundle ID, на который вы подписываете IPA в esign
+#   TG_API_ID, TG_API_HASH — ключи с https://my.telegram.org
+# Результат: артефакт RealGram-ipa (RealGram.ipa, подписан фейковым сертификатом — переподпишите в esign).
+
+name: RealGram IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: "Конфигурация сборки"
+        type: choice
+        default: release_arm64
+        options:
+          - release_arm64
+          - debug_arm64
+      runner:
+        description: "Образ macOS (нужен Xcode 27.x)"
+        type: string
+        default: macos-26
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    env:
+      REALGRAM_BUNDLE_ID: ${{ secrets.REALGRAM_BUNDLE_ID }}
+      TG_API_ID: ${{ secrets.TG_API_ID }}
+      TG_API_HASH: ${{ secrets.TG_API_HASH }}
+
+    steps:
+      - name: Check secrets
+        run: |
+          missing=0
+          for name in REALGRAM_BUNDLE_ID TG_API_ID TG_API_HASH; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Секрет $name не задан (Settings → Secrets and variables → Actions)"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 27
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          XCODE=""
+          for candidate in /Applications/Xcode_27.1*.app /Applications/Xcode_27*.app; do
+            if [ -d "$candidate" ]; then
+              XCODE="$candidate"
+            fi
+          done
+          if [ -z "$XCODE" ]; then
+            echo "::error::На образе ${{ inputs.runner }} нет Xcode 27. Запустите с другим образом (поле runner) или соберите в Codemagic."
+            exit 1
+          fi
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Free disk space
+        run: |
+          df -h /
+          SELECTED="$(dirname "$(dirname "$(xcode-select -p)")")"
+          for app in /Applications/Xcode*.app; do
+            if [ "$app" != "$SELECTED" ]; then
+              sudo rm -rf "$app"
+            fi
+          done
+          sudo rm -rf "$HOME/Library/Android" /usr/local/share/dotnet "$HOME/.dotnet" /usr/local/lib/node_modules || true
+          df -h /
+
+      - name: Restore Bazel cache
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: realgram-bazel-${{ inputs.runner }}-${{ inputs.configuration }}-${{ github.sha }}
+          restore-keys: |
+            realgram-bazel-${{ inputs.runner }}-${{ inputs.configuration }}-
+
+      - name: Prepare sources, configuration and codesigning
+        run: |
+          set -e
+          # Пути исходников попадают в бинарник; стабильный путь — как в CI Telegram.
+          sudo mkdir -p /Users/Shared
+          sudo rm -rf /Users/Shared/telegram-ios
+          sudo cp -R "$GITHUB_WORKSPACE" /Users/Shared/telegram-ios
+          sudo chown -R "$(whoami)" /Users/Shared/telegram-ios
+          cd /Users/Shared/telegram-ios
+          bash realgram/make-configuration.sh "$HOME/realgram-configuration.json"
+          bash realgram/make-fake-profiles.sh "$HOME/realgram-codesigning"
+          python3 build-system/Make/ImportCertificates.py --path "$HOME/realgram-codesigning/certs"
+
+      - name: Build RealGram
+        run: |
+          cd /Users/Shared/telegram-ios
+          BUILD_NUMBER="$(( $(cat build_number_offset) + ${{ github.run_number }} ))"
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --bazelUserRoot="/private/var/tmp/_bazel_realgram" \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="$HOME/realgram-configuration.json" \
+            --codesigningInformationPath="$HOME/realgram-codesigning" \
+            --configuration="${{ inputs.configuration }}" \
+            --buildNumber="$BUILD_NUMBER"
+          mkdir -p "$GITHUB_WORKSPACE/build/artifacts"
+          cp bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/build/artifacts/RealGram.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RealGram-ipa
+          path: build/artifacts/RealGram.ipa
+          retention-days: 14

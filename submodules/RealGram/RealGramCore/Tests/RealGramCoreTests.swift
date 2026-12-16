@@ -115,6 +115,14 @@ final class RealGramPendingNoticesTests: XCTestCase {
         XCTAssertEqual(reloaded.drain(), [])
         XCTAssertEqual(pending.drain(), [])
     }
+
+    func testPendingNoticesAreScopedPerAccount() {
+        let defaults = freshDefaults()
+        RealGramPendingNotices.forAccount(accountPeerKey: 1, defaults: defaults).add(peerKey: 5)
+        RealGramPendingNotices.forAccount(accountPeerKey: 2, defaults: defaults).add(peerKey: 6)
+        XCTAssertEqual(RealGramPendingNotices.forAccount(accountPeerKey: 1, defaults: defaults).drain(), [5])
+        XCTAssertEqual(RealGramPendingNotices.forAccount(accountPeerKey: 2, defaults: defaults).drain(), [6])
+    }
 }
 
 final class RealGramEditHistoryStoreTests: XCTestCase {

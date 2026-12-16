@@ -17,6 +17,7 @@ swift_library(
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/AccountContext:AccountContext",
         "//submodules/ItemListUI:ItemListUI",
+        "//submodules/TextFormat:TextFormat",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
         "//submodules/RealGram/RealGramCore:RealGramCore",
     ],

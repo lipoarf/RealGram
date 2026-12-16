@@ -33,6 +33,10 @@ enum RealGramDeletionArchiver {
             guard RealGramArchivePolicy.shouldArchive(isIncoming: message.flags.contains(.Incoming), namespace: id.namespace, isService: isService, isSecretChat: isSecretChat) else {
                 continue
             }
+            // A message whose auto-delete timer ran out was deleted by the timer, not by a person.
+            if let autoremove = message.attributes.first(where: { $0 is AutoremoveTimeoutMessageAttribute }) as? AutoremoveTimeoutMessageAttribute, let countdownBeginTime = autoremove.countdownBeginTime, countdownBeginTime + autoremove.timeout <= now {
+                continue
+            }
             var attributes: [MessageAttribute] = message.attributes.filter { attribute in
                 return attribute is TextEntitiesMessageAttribute || attribute is ReplyMessageAttribute || attribute is EditedMessageAttribute || attribute is ForwardSourceInfoAttribute
             }
@@ -51,7 +55,8 @@ enum RealGramDeletionArchiver {
                 threadId: message.threadId,
                 timestamp: message.timestamp,
                 flags: [.Incoming],
-                tags: message.tags,
+                // Not pinned and no live location: those tags lead to server requests with the copy's local id.
+                tags: message.tags.subtracting([.pinned, .liveLocation]),
                 globalTags: [],
                 localTags: [],
                 forwardInfo: message.forwardInfo.flatMap(StoreMessageForwardInfo.init),
@@ -70,11 +75,20 @@ enum RealGramDeletionArchiver {
             return result
         }
         let written = transaction.addMessages(storeMessages, location: .Random)
+        var maxLocalIdByPeerId: [PeerId: MessageId] = [:]
         for (globallyUniqueId, localId) in written {
             if let peerId = peerIdByGloballyUniqueId[globallyUniqueId] {
                 result.archivedPeerIds.insert(peerId)
                 result.localIds.append(localId)
+                if let current = maxLocalIdByPeerId[peerId], current.id >= localId.id {
+                } else {
+                    maxLocalIdByPeerId[peerId] = localId
+                }
             }
+        }
+        // The copies are incoming messages: without this each would add to the chat's unread count.
+        for (_, maxLocalId) in maxLocalIdByPeerId {
+            transaction.applyIncomingReadMaxId(maxLocalId)
         }
         result.keptMediaResourceIds = Set(keptResourceIds)
         return result

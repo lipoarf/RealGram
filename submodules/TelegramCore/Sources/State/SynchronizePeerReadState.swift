@@ -2,6 +2,7 @@ import Foundation
 import Postbox
 internal import TelegramApi
 import SwiftSignalKit
+import RealGramCore
 
 
 private enum PeerReadStateMarker: Equatable {
@@ -318,6 +319,10 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
         return inputPeer(postbox: postbox, peerId: peerId)
         |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
             guard let inputPeer = inputPeer else {
+                return .single(readState)
+            }
+            // RealGram ghost mode: the chat is read here, the server is not told.
+            if RealGramSettings.shared.values.ghostNoReadReceipts {
                 return .single(readState)
             }
             switch inputPeer {

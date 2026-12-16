@@ -1,4 +1,5 @@
 import Foundation
+import RealGramCore
 import UIKit
 import Postbox
 import SwiftSignalKit
@@ -7606,7 +7607,8 @@ private final class ChatListLocationContext {
         switch location {
         case let .chatList(groupId):
             if groupId == .root {
-                defaultTitle = presentationData.strings.DialogList_Title
+                // RealGram: 👻 while ghost mode is on.
+                defaultTitle = presentationData.strings.DialogList_Title + (RealGramSettings.shared.values.isGhostActive ? " 👻" : "")
             } else {
                 defaultTitle = presentationData.strings.ChatList_ArchivedChatsTitle
             }

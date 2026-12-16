@@ -3,6 +3,7 @@ internal import TelegramApi
 import Postbox
 import SwiftSignalKit
 import MtProtoKit
+import RealGramCore
 
 private typealias SignalKitTimer = SwiftSignalKit.Timer
 
@@ -17,10 +18,25 @@ private final class AccountPresenceManagerImpl {
     private var onlineTimer: SignalKitTimer?
     
     private var wasOnline: Bool = false
+    private var realGramSettingsDisposable: RealGramDisposable?
+    private var realGramGhostNoOnline = RealGramSettings.shared.values.ghostNoOnline
     
     init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
         self.queue = queue
         self.network = network
+        
+        // RealGram ghost mode: switching "Don't Show Online" on or off sends the matching status at once.
+        self.realGramSettingsDisposable = RealGramSettings.shared.observe { [weak self] values in
+            queue.async {
+                guard let strongSelf = self, strongSelf.realGramGhostNoOnline != values.ghostNoOnline else {
+                    return
+                }
+                strongSelf.realGramGhostNoOnline = values.ghostNoOnline
+                if strongSelf.wasOnline {
+                    strongSelf.updatePresence(true)
+                }
+            }
+        }
         
         self.shouldKeepOnlinePresenceDisposable = (shouldKeepOnlinePresence
         |> distinctUntilChanged
@@ -38,11 +54,14 @@ private final class AccountPresenceManagerImpl {
     deinit {
         assert(self.queue.isCurrent())
         self.shouldKeepOnlinePresenceDisposable?.dispose()
+        self.realGramSettingsDisposable?.dispose()
         self.currentRequestDisposable.dispose()
         self.onlineTimer?.invalidate()
     }
     
     private func updatePresence(_ isOnline: Bool) {
+        // RealGram ghost mode: never "online".
+        let isOnline = isOnline && !self.realGramGhostNoOnline
         let request: Signal<Api.Bool, MTRpcError>
         if isOnline {
             let timer = SignalKitTimer(timeout: 30.0, repeat: false, completion: { [weak self] in

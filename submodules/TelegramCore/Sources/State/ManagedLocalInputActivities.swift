@@ -3,6 +3,7 @@ import Postbox
 import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
+import RealGramCore
 
 
 public struct PeerActivitySpace: Hashable {
@@ -175,6 +176,10 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                 }
             }
             
+            // RealGram ghost mode: no "typing…" for others.
+            if RealGramSettings.shared.values.ghostNoTyping {
+                return .complete()
+            }
             if let inputPeer = apiInputPeer(peer) {
                 var flags: Int32 = 0
                 let topMessageId = threadId.flatMap { Int32(clamping: $0) }

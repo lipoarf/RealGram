@@ -258,6 +258,8 @@ final class ReplayContext {
     var syncChatListFilters = false
     /// Event, also recorded by `FinalStateReplayer.applyReplay` in `messagesRemovedContext`.
     var deletedMessageIds: [DeletedMessageId] = []
+    /// RealGram: chats where this replay kept a deleted message; each is owed a deletion notice.
+    var realGramArchivedPeerIds: Set<PeerId> = []
     /// Event.
     var updateConfig = false
     /// Event.

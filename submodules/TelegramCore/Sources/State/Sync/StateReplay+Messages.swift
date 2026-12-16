@@ -326,11 +326,16 @@ extension ReplayContext {
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
         // An id that names no stored message names no chat: the counters that could count it are forgotten.
-        let attributed = transaction.messageIdsForGlobalIds(ids).count
+        let attributedIds = transaction.messageIdsForGlobalIds(ids)
+        let attributed = attributedIds.count
+        // RealGram: keep a local copy of what someone else deleted, and its media, before it goes.
+        let realGramArchive = RealGramDeletionArchiver.archive(transaction: transaction, ids: attributedIds, now: Int32(Date().timeIntervalSince1970))
+        self.realGramArchivedPeerIds.formUnion(realGramArchive.archivedPeerIds)
         var resourceIds: [MediaResourceId] = []
         transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
             addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
         })
+        resourceIds.removeAll(where: { realGramArchive.keptMediaResourceIds.contains($0) })
         if !resourceIds.isEmpty {
             let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
         }
@@ -341,6 +346,9 @@ extension ReplayContext {
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
+        // RealGram: keep a local copy of what someone else deleted (a channel's cached media stays: only secret
+        // chats' media is removed on deletion).
+        self.realGramArchivedPeerIds.formUnion(RealGramDeletionArchiver.archive(transaction: transaction, ids: ids, now: Int32(Date().timeIntervalSince1970)).archivedPeerIds)
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })

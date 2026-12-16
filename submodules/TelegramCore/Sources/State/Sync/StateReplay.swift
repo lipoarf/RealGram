@@ -4,6 +4,7 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 import EncryptionProvider
+import RealGramCore
 
 func reactionGeneratedEvent(_ previousReactions: ReactionsMessageAttribute?, _ updatedReactions: ReactionsMessageAttribute?, message: Message, transaction: Transaction) -> (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)? {
     if let updatedReactions = updatedReactions, !message.flags.contains(.Incoming), message.id.peerId.namespace == Namespaces.Peer.CloudUser {
@@ -662,6 +663,14 @@ final class ReplayContext {
     /// The replay's result: the final state and the events that the operations and `finalize` collected. Built last,
     /// inside the transaction: its wallet transfer events read it (`WalletTransaction(apiTransaction:transaction:)`).
     func buildResult() -> AccountReplayedFinalState {
+        // RealGram: the chats where this replay kept a deleted message are owed a notice, posted by the main app's
+        // `realGramDeletionNoticeManager` (also when this replay ran in the notification extension).
+        if !self.realGramArchivedPeerIds.isEmpty {
+            let pending = RealGramPendingNotices.forAccount(accountPeerKey: self.accountPeerId.toInt64())
+            for peerId in self.realGramArchivedPeerIds {
+                pending.add(peerKey: peerId.toInt64())
+            }
+        }
         return AccountReplayedFinalState(
             state: finalState,
             addedIncomingMessageIds: addedIncomingMessageIds,

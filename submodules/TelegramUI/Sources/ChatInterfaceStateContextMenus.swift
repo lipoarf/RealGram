@@ -806,6 +806,11 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
     if isGiveawayServiceMessage {
         canReply = false
     }
+    // RealGram: a kept copy of a deleted message has only a local id; the server can't reply to or pin it.
+    if message.realGramDeletedAttribute != nil {
+        canReply = false
+        canPin = false
+    }
     
     if let peer = messages[0].peers[messages[0].id.peerId] {
         if peer.isDeleted {

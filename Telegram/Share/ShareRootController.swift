@@ -37,7 +37,7 @@ class ShareRootController: UIViewController {
             
             let appGroupName = "group.\(baseAppBundleId)"
             try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
-            let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+            let maybeAppGroupUrl = BuildConfig.realGramContainerURL(appGroupName: appGroupName)
             
             guard let appGroupUrl = maybeAppGroupUrl else {
                 return

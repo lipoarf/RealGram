@@ -544,4 +544,21 @@ API_AVAILABLE(ios(10))
     });
 }
 
+
++ (NSURL * _Nullable)realGramContainerURLForAppGroup:(NSString * _Nonnull)appGroupName {
+    NSURL *groupUrl = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:appGroupName];
+    if (groupUrl != nil) {
+        return groupUrl;
+    }
+    NSURL *supportUrl = [[[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask] firstObject];
+    if (supportUrl == nil) {
+        return nil;
+    }
+    NSURL *fallbackUrl = [supportUrl URLByAppendingPathComponent:@"RealGramContainer" isDirectory:true];
+    if (![[NSFileManager defaultManager] createDirectoryAtURL:fallbackUrl withIntermediateDirectories:true attributes:nil error:nil]) {
+        return nil;
+    }
+    return fallbackUrl;
+}
+
 @end

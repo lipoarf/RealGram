@@ -20,6 +20,10 @@
 @property (nonatomic, readonly) bool isICloudEnabled;
 @property (nonatomic, readonly) bool isSiriEnabled;
 
+/// RealGram: the app group container, or, when the signing profile grants no app group (re-signed builds),
+/// a private fallback directory in this process's Application Support, so the app still starts.
++ (NSURL * _Nullable)realGramContainerURLForAppGroup:(NSString * _Nonnull)appGroupName NS_SWIFT_NAME(realGramContainerURL(appGroupName:));
+
 + (NSString * _Nullable)keychainAccessGroupForBaseAppBundleId:(NSString * _Nonnull)baseAppBundleId NS_SWIFT_NAME(keychainAccessGroup(baseAppBundleId:));
 
 + (DeviceSpecificEncryptionParameters * _Nonnull)deviceSpecificEncryptionParameters:(NSString * _Nonnull)rootPath baseAppBundleId:(NSString * _Nonnull)baseAppBundleId;

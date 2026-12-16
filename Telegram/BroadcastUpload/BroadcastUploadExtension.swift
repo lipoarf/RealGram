@@ -323,7 +323,7 @@ private final class EmbeddedBroadcastUploadImpl: BroadcastUploadImpl {
         let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
 
         let appGroupName = "group.\(baseAppBundleId)"
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        let maybeAppGroupUrl = BuildConfig.realGramContainerURL(appGroupName: appGroupName)
 
         guard let appGroupUrl = maybeAppGroupUrl else {
             self.finishWithError()

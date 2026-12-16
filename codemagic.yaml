@@ -1,0 +1,81 @@
+# RealGram — сборка в Codemagic.
+# Переменные (группа `realgram` в настройках приложения Codemagic, отмечены Secure):
+#   REALGRAM_BUNDLE_ID — bundle ID, на который вы потом подписываете IPA в esign
+#   TG_API_ID, TG_API_HASH — ключи с https://my.telegram.org
+# Результат workflow `realgram-ipa`: build/artifacts/RealGram.ipa, подписанный фейковым сертификатом
+# Telegram — его нужно переподписать своим сертификатом (esign).
+
+definitions:
+  prepare: &prepare
+    name: Prepare sources, configuration and codesigning
+    script: |
+      set -e
+      git submodule sync --recursive
+      git submodule update --init --recursive --jobs 8
+      # Пути исходников попадают в бинарник; стабильный путь — как в CI Telegram (.github/workflows/build.yml).
+      sudo mkdir -p /Users/Shared
+      sudo rm -rf /Users/Shared/telegram-ios
+      sudo cp -R "$CM_BUILD_DIR" /Users/Shared/telegram-ios
+      sudo chown -R "$(whoami)" /Users/Shared/telegram-ios
+      cd /Users/Shared/telegram-ios
+      bash realgram/make-configuration.sh "$HOME/realgram-configuration.json"
+      bash realgram/make-fake-profiles.sh "$HOME/realgram-codesigning"
+      python3 build-system/Make/ImportCertificates.py --path "$HOME/realgram-codesigning/certs"
+
+workflows:
+  realgram-ipa:
+    name: RealGram IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - realgram
+      xcode: 27.1
+    cache:
+      cache_paths:
+        - $HOME/telegram-bazel-cache
+    scripts:
+      - *prepare
+      - name: Build RealGram
+        script: |
+          cd /Users/Shared/telegram-ios
+          BUILD_NUMBER="$(( $(cat build_number_offset) + ${BUILD_NUMBER:-1} ))"
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="/private/var/tmp/_bazel_realgram" \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath="$HOME/realgram-configuration.json" \
+            --codesigningInformationPath="$HOME/realgram-codesigning" \
+            --configuration="${REALGRAM_CONFIGURATION:-release_arm64}" \
+            --buildNumber="$BUILD_NUMBER"
+      - name: Collect IPA
+        script: |
+          cd /Users/Shared/telegram-ios
+          mkdir -p "$CM_BUILD_DIR/build/artifacts"
+          cp bazel-bin/Telegram/Telegram.ipa "$CM_BUILD_DIR/build/artifacts/RealGram.ipa"
+    artifacts:
+      - build/artifacts/RealGram.ipa
+
+  realgram-tests:
+    name: RealGram tests
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - realgram
+      xcode: 27.1
+    cache:
+      cache_paths:
+        - $HOME/telegram-bazel-cache
+    scripts:
+      - *prepare
+      - name: RealGram tests
+        script: |
+          cd /Users/Shared/telegram-ios
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="/private/var/tmp/_bazel_realgram" \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            test \
+            --configurationPath="$HOME/realgram-configuration.json" \
+            --codesigningInformationPath="$HOME/realgram-codesigning" \
+            --target //submodules/RealGram/RealGramCore:RealGramCoreTests

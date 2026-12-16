@@ -71,7 +71,7 @@ private let extensionEnvironment: ExtensionEnvironment? = {
     let baseAppBundleId = String(appBundleIdentifier[..<lastDotRange.lowerBound])
     
     let appGroupName = "group.\(baseAppBundleId)"
-    guard let appGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) else {
+    guard let appGroupUrl = BuildConfig.realGramContainerURL(appGroupName: appGroupName) else {
         return nil
     }
     

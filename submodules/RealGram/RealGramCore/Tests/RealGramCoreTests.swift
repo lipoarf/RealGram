@@ -95,11 +95,11 @@ final class RealGramNoticeThrottleTests: XCTestCase {
         let throttle = RealGramNoticeThrottle()
         XCTAssertEqual(throttle.register(peerKey: 1, now: 0), 3.0)
         throttle.markSent(peerKey: 1, at: 3)
-        XCTAssertEqual(throttle.register(peerKey: 1, now: 10), 33.0)
-        XCTAssertNil(throttle.register(peerKey: 1, now: 11))
+        // Within 30 s of the last notice a deletion is kept silently: no notice now, none later.
+        XCTAssertNil(throttle.register(peerKey: 1, now: 10))
+        XCTAssertNil(throttle.register(peerKey: 1, now: 32.9))
         XCTAssertEqual(throttle.register(peerKey: 2, now: 10), 13.0)
-        throttle.markSent(peerKey: 1, at: 33)
-        XCTAssertEqual(throttle.register(peerKey: 1, now: 70), 73.0)
+        XCTAssertEqual(throttle.register(peerKey: 1, now: 40), 43.0)
     }
 }
 

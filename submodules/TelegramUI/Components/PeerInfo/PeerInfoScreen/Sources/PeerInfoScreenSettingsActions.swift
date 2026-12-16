@@ -18,6 +18,7 @@ import PasswordSetupUI
 import InstantPageCache
 import WalletContext
 import UndoUI
+import RealGramUI
 
 extension PeerInfoScreenNode {
     func openSettings(section: PeerInfoSettingsSection) {
@@ -105,6 +106,8 @@ extension PeerInfoScreenNode {
             if let settings = self.data?.globalSettings {
                 push(notificationsAndSoundsController(context: self.context, exceptionsList: settings.notificationExceptions))
             }
+        case .realGram:
+            push(realGramSettingsController(context: self.context))
         case .privacyAndSecurity:
             if let settings = self.data?.globalSettings {
                 let _ = (combineLatest(self.blockedPeers.get(), self.hasTwoStepAuth.get())

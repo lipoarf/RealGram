@@ -104,6 +104,8 @@ swift_library(
         "//submodules/SearchUI",
         "//submodules/TelegramUI/Components/SendInviteLinkScreen",
         "//submodules/SettingsUI",
+        "//submodules/RealGram/RealGramCore:RealGramCore",
+        "//submodules/RealGram/RealGramUI:RealGramUI",
         "//submodules/TelegramUI/Components/ShareWithPeersScreen",
         "//submodules/StatisticsUI",
         "//submodules/StickerPackPreviewUI",

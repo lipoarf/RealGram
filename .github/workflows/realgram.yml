@@ -92,6 +92,9 @@ jobs:
           sudo rm -rf /Users/Shared/telegram-ios
           sudo cp -R "$GITHUB_WORKSPACE" /Users/Shared/telegram-ios
           sudo chown -R "$(whoami)" /Users/Shared/telegram-ios
+          # Xcode 27 ships without the Metal compiler; the app's shaders need it.
+          xcodebuild -downloadComponent MetalToolchain || sudo xcodebuild -downloadComponent MetalToolchain
+          xcrun --find metal
           cd /Users/Shared/telegram-ios
           bash realgram/make-configuration.sh "$HOME/realgram-configuration.json"
           bash realgram/make-fake-profiles.sh "$HOME/realgram-codesigning"

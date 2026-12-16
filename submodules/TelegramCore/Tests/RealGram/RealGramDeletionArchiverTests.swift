@@ -139,6 +139,19 @@ final class RealGramDeletionArchiverTests: XCTestCase {
         XCTAssertTrue(copies.isEmpty)
     }
 
+    func testDeletionFoundByHistoryCheckIsArchived() throws {
+        let original = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 19)
+        let copyText = try value(self.postbox.transaction { transaction -> String? in
+            let _ = transaction.addMessages([self.storeMessage(id: 19, incoming: true, text: "gone while offline")], location: .Random)
+            deleteStoredMessagesAsReceivedDeletion(transaction: transaction, mediaBox: self.postbox.mediaBox, accountPeerId: PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(1)), ids: [original])
+            guard let index = transaction.getTopPeerMessageIndex(peerId: self.peerId, namespace: Namespaces.Message.Local) else {
+                return nil
+            }
+            return transaction.getMessage(index.id)?.text
+        })
+        XCTAssertEqual(copyText, "gone while offline")
+    }
+
     func testAttributeRoundTripsThroughCoding() {
         let original = MessageId(peerId: self.peerId, namespace: Namespaces.Message.Cloud, id: 15)
         let encoder = PostboxEncoder()

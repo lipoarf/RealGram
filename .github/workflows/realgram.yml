@@ -1,5 +1,5 @@
 # RealGram — сборка IPA в GitHub Actions (запасной вариант к Codemagic).
-# Запуск вручную: вкладка Actions → "RealGram IPA" → Run workflow.
+# Запуск вручную: вкладка Actions → "RealGram IPA" → Run workflow (или gh workflow run realgram.yml).
 # Секреты репозитория (Settings → Secrets and variables → Actions → New repository secret):
 #   REALGRAM_BUNDLE_ID — bundle ID, на который вы подписываете IPA в esign
 #   TG_API_ID, TG_API_HASH — ключи с https://my.telegram.org

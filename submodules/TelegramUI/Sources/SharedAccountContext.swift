@@ -2758,6 +2758,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     /// first decision.
     func latchChatListV2(appConfiguration: AppConfiguration, accountId: AccountRecordId) -> Bool {
         return self.chatListV2Latch.decide {
+            // RealGram: chat list v2 whatever the server says (Settings ▸ RealGram ▸ Design).
+            if RealGramSettings.shared.values.chatListV2Style && !self.immediateExperimentalUISettings.chatListLegacy {
+                Logger.shared.log("ChatListV2", "opens v2: true (RealGram)")
+                return true
+            }
             let debugOptOut = self.immediateExperimentalUISettings.chatListLegacy
             let serverKillswitch = ChatListV2Switch.serverKillswitch(hasServerConfiguration: appConfiguration.data != nil, appConfigurationValue: { key in
                 return appConfiguration.data?[key]

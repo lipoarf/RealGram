@@ -27,6 +27,8 @@ swift_library(
         "//submodules/TelegramPresentationData",
         "//submodules/TextFormat",
         "//submodules/AccountContext",
+        "//submodules/RealGram/RealGramUI:RealGramUI",
+        "//submodules/RealGram/RealGramCore:RealGramCore",
         "//submodules/TouchDownGesture",
         "//submodules/ImageTransparency",
         "//submodules/ActivityIndicator",

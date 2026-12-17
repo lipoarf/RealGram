@@ -25,6 +25,8 @@ extension SettingsScreen {
                 self.push(realGramSettingsController(context: self.context))
             case .assistant:
                 self.push(realGramAssistantController(context: self.context, focusPeerId: nil))
+            case .themes:
+                self.push(realGramThemesController(context: self.context))
             case .ghost:
                 RealGramSettings.shared.update { $0.ghostEnabled = !$0.ghostEnabled }
                 self.pageView?.state?.updated(transition: .immediate)

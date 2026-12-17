@@ -26,6 +26,7 @@ private final class RealGramAISettingsArguments {
 private enum RealGramAISettingsSection: Int32 {
     case connection
     case behaviour
+    case context
     case persona
     case autoReply
 }
@@ -41,8 +42,11 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     case behaviourHeader(String)
     case confirmBeforeSending(String, Bool)
     case autoReplySignature(String, Bool)
-    case longContext(String, Bool)
     case behaviourFooter(String)
+
+    case contextHeader(String)
+    case contextOption(Int32, String, Int, Bool)
+    case contextFooter(String)
 
     case personaHeader(String)
     case persona(String, String)
@@ -57,8 +61,10 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
         switch self {
         case .connectionHeader, .endpoint, .model, .apiKey, .test, .connectionFooter:
             return RealGramAISettingsSection.connection.rawValue
-        case .behaviourHeader, .confirmBeforeSending, .autoReplySignature, .longContext, .behaviourFooter:
+        case .behaviourHeader, .confirmBeforeSending, .autoReplySignature, .behaviourFooter:
             return RealGramAISettingsSection.behaviour.rawValue
+        case .contextHeader, .contextOption, .contextFooter:
+            return RealGramAISettingsSection.context.rawValue
         case .personaHeader, .persona, .personaFooter:
             return RealGramAISettingsSection.persona.rawValue
         case .autoReplyHeader, .openAssistant, .disableAutoReplies, .autoReplyFooter:
@@ -86,24 +92,28 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return 11
         case .autoReplySignature:
             return 12
-        case .longContext:
-            return 13
         case .behaviourFooter:
             return 14
-        case .personaHeader:
-            return 20
-        case .persona:
-            return 21
-        case .personaFooter:
-            return 22
-        case .autoReplyHeader:
+        case .contextHeader:
+            return 15
+        case let .contextOption(index, _, _, _):
+            return 16 + index
+        case .contextFooter:
             return 30
+        case .personaHeader:
+            return 60
+        case .persona:
+            return 61
+        case .personaFooter:
+            return 62
+        case .autoReplyHeader:
+            return 70
         case .openAssistant:
-            return 31
+            return 71
         case .disableAutoReplies:
-            return 32
+            return 72
         case .autoReplyFooter:
-            return 33
+            return 73
         }
     }
 
@@ -114,9 +124,9 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramAISettingsArguments
         switch self {
-        case let .connectionHeader(text), let .behaviourHeader(text), let .personaHeader(text), let .autoReplyHeader(text):
+        case let .connectionHeader(text), let .behaviourHeader(text), let .contextHeader(text), let .personaHeader(text), let .autoReplyHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .connectionFooter(text), let .behaviourFooter(text), let .personaFooter(text), let .autoReplyFooter(text):
+        case let .connectionFooter(text), let .behaviourFooter(text), let .contextFooter(text), let .personaFooter(text), let .autoReplyFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .endpoint(title, value):
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: RealGramAIConfig.defaultEndpoint, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { text in
@@ -142,9 +152,9 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.update { $0.autoReplySignature = value }
             })
-        case let .longContext(title, value):
-            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
-                arguments.update { $0.contextMessageCount = value ? 100 : 40 }
+        case let .contextOption(_, title, value, checked):
+            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .left, checked: checked, zeroSeparatorInsets: false, sectionId: self.section, action: {
+                arguments.update { $0.contextMessageCount = value }
             })
         case let .persona(placeholder, value):
             return ItemListMultilineInputItem(presentationData: presentationData, systemStyle: .glass, text: value, placeholder: placeholder, maxLength: ItemListMultilineInputItemTextLimit(value: 2000, display: false), sectionId: self.section, style: .blocks, textUpdated: { text in
@@ -178,8 +188,20 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
     entries.append(.behaviourHeader(t("ПОВЕДЕНИЕ", "BEHAVIOUR")))
     entries.append(.confirmBeforeSending(t("Спрашивать перед отправкой", "Ask Before Sending"), config.confirmBeforeSending))
     entries.append(.autoReplySignature(t("Подпись «ответ ИИ» в автоответах", "Sign Auto-Replies as AI"), config.autoReplySignature))
-    entries.append(.longContext(t("Длинный контекст (100 сообщений)", "Long Context (100 Messages)"), config.contextMessageCount >= 100))
     entries.append(.behaviourFooter(t("Ассистент показывает каждое сообщение перед отправкой, пока включено первое. Автоответы уходят сами.", "While the first is on, the assistant shows every message before it goes out. Auto-replies go out by themselves.")))
+
+    entries.append(.contextHeader(t("СКОЛЬКО ИИ ЧИТАЕТ СРАЗУ", "HOW MUCH THE AI READS AT ONCE")))
+    let current = RealGramAIConfig.contextChoices.contains(config.contextMessageCount) ? config.contextMessageCount : RealGramAIConfig.defaults.contextMessageCount
+    for (index, value) in RealGramAIConfig.contextChoices.enumerated() {
+        let title: String
+        if value == RealGramAIConfig.unlimitedContext {
+            title = t("Всю переписку", "The Whole Chat")
+        } else {
+            title = t("\(value) последних сообщений", "Last \(value) Messages")
+        }
+        entries.append(.contextOption(Int32(index), title, value, value == current))
+    }
+    entries.append(.contextFooter(t("Столько сообщений чата ИИ видит в каждом ответе. Остальное он находит сам: читает историю дальше назад и ищет по словам, людям и датам в одном чате или во всех. Чем больше, тем дольше первый ответ.", "This many of a chat's messages go with every answer. The rest the AI looks up itself: it reads further back and searches by words, people and dates in one chat or all of them. More means a slower first answer.")))
 
     entries.append(.personaHeader(t("ВАШИ ИНСТРУКЦИИ", "YOUR INSTRUCTIONS")))
     entries.append(.persona(t("Например: пиши коротко, без смайликов, на «ты»", "For example: write briefly, informally, no emoji"), config.persona))

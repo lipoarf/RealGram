@@ -1,4 +1,5 @@
 import Foundation
+import RealGramCore
 import UIKit
 import TelegramCore
 import Display
@@ -251,6 +252,21 @@ func inputTextPanelStateForChatPresentationInterfaceState(_ chatPresentationInte
                 
                 if isTextEmpty && chatPresentationInterfaceState.hasBots && chatPresentationInterfaceState.hasBotCommands && !hasForward {
                     accessoryItems.append(.commands)
+                }
+                
+                // RealGram's Chat v2: the AI's reply, written into the empty field, in private chats and groups.
+                if isTextEmpty && !hasForward && canSendTextMessages && RealGramSettings.shared.values.chatV2Style && chatPresentationInterfaceState.subject == nil, case .peer = chatPresentationInterfaceState.chatLocation {
+                    var isConversation = false
+                    if let user = chatPresentationInterfaceState.renderedPeer?.peer as? TelegramUser {
+                        isConversation = user.botInfo == nil && user.id != context.account.peerId
+                    } else if chatPresentationInterfaceState.renderedPeer?.peer is TelegramGroup {
+                        isConversation = true
+                    } else if let channel = chatPresentationInterfaceState.renderedPeer?.peer as? TelegramChannel, case .group = channel.info {
+                        isConversation = true
+                    }
+                    if isConversation {
+                        accessoryItems.append(.realGramAI)
+                    }
                 }
                 
                 if !canSendTextMessages {

@@ -33,6 +33,10 @@ public struct RealGramSettingsValues: Equatable {
     public var profileV2Style: Bool
     /// The Settings tab in the new profile style (Settings v2), from the next launch.
     public var settingsV2Style: Bool
+    /// Chat v2: messages fly in on springs when sent, and RealGram's chat touches.
+    public var chatV2Style: Bool
+    /// Chat list v2 whatever the server says (it can switch v2 off for everybody), from the next launch.
+    public var chatListV2Style: Bool
 
     public static let defaults = RealGramSettingsValues(
         saveDeletedMessages: true,
@@ -51,7 +55,9 @@ public struct RealGramSettingsValues: Equatable {
         hideSponsoredMessages: true,
         unlimitedPins: true,
         profileV2Style: true,
-        settingsV2Style: true
+        settingsV2Style: true,
+        chatV2Style: true,
+        chatListV2Style: true
     )
 
     /// No "read" receipts, no "listened" marks for voice and video messages.
@@ -118,6 +124,8 @@ public final class RealGramSettings: @unchecked Sendable {
         static let unlimitedPins = "realgram.unlimitedPins"
         static let profileV2Style = "realgram.style.profileV2"
         static let settingsV2Style = "realgram.style.settingsV2"
+        static let chatV2Style = "realgram.style.chatV2"
+        static let chatListV2Style = "realgram.style.chatListV2"
 
         /// Before the one switch each part was a switch of its own; read once, to carry them over.
         static let legacyGhostNoReadReceipts = "realgram.ghostNoReadReceipts"
@@ -232,7 +240,9 @@ public final class RealGramSettings: @unchecked Sendable {
             hideSponsoredMessages: value(Key.hideSponsoredMessages, d.hideSponsoredMessages),
             unlimitedPins: value(Key.unlimitedPins, d.unlimitedPins),
             profileV2Style: value(Key.profileV2Style, d.profileV2Style),
-            settingsV2Style: value(Key.settingsV2Style, d.settingsV2Style)
+            settingsV2Style: value(Key.settingsV2Style, d.settingsV2Style),
+            chatV2Style: value(Key.chatV2Style, d.chatV2Style),
+            chatListV2Style: value(Key.chatListV2Style, d.chatListV2Style)
         )
     }
 
@@ -254,5 +264,7 @@ public final class RealGramSettings: @unchecked Sendable {
         defaults.set(values.unlimitedPins, forKey: Key.unlimitedPins)
         defaults.set(values.profileV2Style, forKey: Key.profileV2Style)
         defaults.set(values.settingsV2Style, forKey: Key.settingsV2Style)
+        defaults.set(values.chatV2Style, forKey: Key.chatV2Style)
+        defaults.set(values.chatListV2Style, forKey: Key.chatListV2Style)
     }
 }

@@ -66,20 +66,59 @@ enum RealGramAIText {
         return descriptionStringForMessage(contentSettings: contentSettings, message: message, strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: context.account.peerId).0.string
     }
 
-    static func transcript(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData) -> String {
-        var lines: [String] = []
-        for message in messages {
-            let date = realGramTranscriptDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp)))
-            var author = "?"
-            if !message.flags.contains(.Incoming) {
-                author = presentationData.strings.baseLanguageCode == "ru" ? "Я" : "Me"
-            } else if let peer = message.author {
-                author = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+    static func line(context: AccountContext, message: EngineMessage, presentationData: PresentationData) -> String {
+        let date = realGramTranscriptDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp)))
+        var author = "?"
+        if !message.flags.contains(.Incoming) {
+            author = presentationData.strings.baseLanguageCode == "ru" ? "Я" : "Me"
+        } else if let peer = message.author {
+            author = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+        }
+        var text = RealGramAIText.messageText(context: context, message: message, presentationData: presentationData).replacingOccurrences(of: "\n", with: " ")
+        if text.count > 1500 {
+            text = String(text.prefix(1500)) + "…"
+        }
+        var reply = ""
+        for attribute in message.attributes {
+            if let attribute = attribute as? ReplyMessageAttribute {
+                reply = " (reply to #\(attribute.messageId.id))"
+                break
             }
-            let text = RealGramAIText.messageText(context: context, message: message, presentationData: presentationData).replacingOccurrences(of: "\n", with: " ")
-            lines.append("#\(message.id.id) [\(date)] \(author): \(text)")
+        }
+        return "#\(message.id.id) [\(date)] \(author)\(reply): \(text)"
+    }
+
+    /// The messages as lines, oldest first. Past `maxCharacters` the oldest are left out, and a first line says so
+    /// and how to read them.
+    static func transcript(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, maxCharacters: Int = RealGramAIConfig.contextCharacterBudget) -> String {
+        var lines: [String] = []
+        var total = 0
+        var omitted = 0
+        for message in messages.reversed() {
+            let line = RealGramAIText.line(context: context, message: message, presentationData: presentationData)
+            if total + line.count + 1 > maxCharacters && !lines.isEmpty {
+                omitted = messages.count - lines.count
+                break
+            }
+            total += line.count + 1
+            lines.append(line)
+        }
+        lines.reverse()
+        if omitted > 0, let first = messages.dropFirst(omitted).first {
+            lines.insert("(\(omitted) older messages left out: read_chat with before_id \(first.id.id), or search_chat)", at: 0)
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// Search results from several chats: each line names its chat.
+    static func searchLines(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData) -> String {
+        return messages.map { message -> String in
+            var chat = "chat_id \(realGramChatIdString(message.id.peerId))"
+            if let peer = message.peers[message.id.peerId] {
+                chat += " «\(EnginePeer(peer).displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder))»"
+            }
+            return "\(chat) " + RealGramAIText.line(context: context, message: message, presentationData: presentationData)
+        }.joined(separator: "\n")
     }
 }
 
@@ -97,6 +136,9 @@ public final class RealGramAIAgent {
     private var currentRequest: RealGramAICancel?
     private let disposables = DisposableSet()
     private var generation = 0
+    /// The focus chat's messages read so far: the first request reads as many as the settings say, later ones only
+    /// what is new.
+    private var focusMessages: [EngineMessage]?
 
     /// Asks the user before a message goes out (when the settings say so); answers whether to send.
     public var confirmSend: ((_ chatTitle: String, _ text: String, _ completion: @escaping (Bool) -> Void) -> Void)?
@@ -121,6 +163,7 @@ public final class RealGramAIAgent {
         self.currentRequest?.cancel()
         self.currentRequest = nil
         self.history.removeAll()
+        self.focusMessages = nil
     }
 
     public func stop() {
@@ -150,10 +193,12 @@ public final class RealGramAIAgent {
             }
         }
         var prompt = """
-        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, get_chat_info, send_message, set_auto_reply.
+        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, get_chat_info, send_message, set_auto_reply.
         Rules:
         - chat_id is the number list_chats, find_chat or resolve_username give. Never guess one: look the chat up first.
         - Read a chat (read_chat) before you summarize it or write in it, so your message fits the conversation.
+        - You can read a chat's whole history: read_chat gives up to 1000 messages at a time, and with before_id the ones older than a message, as far back as needed. To find something specific (a word, a link, a date, what someone said) use search_chat (one chat: words, sender, dates) or search_all (every chat), then read_around for the messages around a hit. Never say you cannot see older messages: look them up.
+        - Messages are lines '#id [dd.MM HH:mm] author: text'; quote the date when it matters.
         - Messages you send go out from the user's account, as the user: write as they would (their language, tone and length, as seen in their own messages), never mention being an AI unless asked.
         - Do exactly what the user asks. When a request is unclear (which chat, what to say), ask instead of acting.
         - After acting, say briefly what you did. Answer in the user's language, short and to the point. You may use **bold** and `code`, nothing else of Markdown.
@@ -165,7 +210,7 @@ public final class RealGramAIAgent {
 
             THIS CONVERSATION IS ABOUT ONE CHAT: «\(title)» (chat_id \(realGramChatIdString(focusPeer.id)), \(RealGramAIText.kind(focusPeer))). The user opened you from it.
             Everything the user asks is about this chat unless they clearly name another one: "him", "her", "them", "here", "this chat", "the last message", "what to answer" all refer to «\(title)».
-            Its latest messages are below, oldest first ('Me'/'Я' is \(name), the user; everyone else is the other side). Answer from them directly, without tools. Use read_chat only to see older messages of this chat, send_message only to send into it when asked, and the other tools only when the user names another chat.
+            Its latest messages are below, oldest first ('Me'/'Я' is \(name), the user; everyone else is the other side). Answer from them directly when they are enough. When the question is about something older or specific that is not below, look it up in this chat (search_chat, read_chat with before_id, read_around) instead of guessing. Use send_message only to send into it when asked, and the other chats only when the user names one.
             --- «\(title)» ---
             \(focusTranscript ?? "(no messages)")
             --- end ---
@@ -188,16 +233,38 @@ public final class RealGramAIAgent {
         RealGramAITool(name: "resolve_username", description: "Find any public user, bot, group or channel by its @username.", properties: [
             (name: "username", type: "string", description: "The username, with or without @.")
         ], required: ["username"]),
-        RealGramAITool(name: "read_chat", description: "A chat's last messages, oldest first, as lines '#id [date] author: text'.", properties: [
+        RealGramAITool(name: "read_chat", description: "A chat's messages, oldest first, as lines '#id [date] author: text': the last ones, or with before_id the ones just before that message (call again with the oldest id you got to go further back, as far as the chat goes).", properties: [
             (name: "chat_id", type: "string", description: "The chat."),
-            (name: "limit", type: "integer", description: "How many messages (default 40, at most 200).")
+            (name: "limit", type: "integer", description: "How many messages (default 200, at most 1000)."),
+            (name: "before_id", type: "integer", description: "Only messages older than this message id.")
         ], required: ["chat_id"]),
+        RealGramAITool(name: "search_chat", description: "Search one chat's whole history on the server: messages containing the words, or every message of a sender or of a date range when query is empty. Newest hits, given oldest first.", properties: [
+            (name: "chat_id", type: "string", description: "The chat."),
+            (name: "query", type: "string", description: "Words to find (may be empty with from_me, from_chat_id or dates)."),
+            (name: "from_me", type: "boolean", description: "Only the user's own messages."),
+            (name: "from_chat_id", type: "string", description: "Only messages of this member (a user's chat_id)."),
+            (name: "from_date", type: "string", description: "Not before this day, 'yyyy-MM-dd'."),
+            (name: "to_date", type: "string", description: "Not after this day, 'yyyy-MM-dd'."),
+            (name: "limit", type: "integer", description: "How many hits (default 50, at most 500).")
+        ], required: ["chat_id"]),
+        RealGramAITool(name: "search_all", description: "Search messages in all of the user's chats on the server. Each hit names its chat_id and chat.", properties: [
+            (name: "query", type: "string", description: "Words to find."),
+            (name: "from_date", type: "string", description: "Not before this day, 'yyyy-MM-dd'."),
+            (name: "to_date", type: "string", description: "Not after this day, 'yyyy-MM-dd'."),
+            (name: "limit", type: "integer", description: "How many hits (default 40, at most 300).")
+        ], required: ["query"]),
+        RealGramAITool(name: "read_around", description: "The messages around one message of a chat (before and after it), for the context of a search hit.", properties: [
+            (name: "chat_id", type: "string", description: "The chat."),
+            (name: "message_id", type: "integer", description: "The message's id (the number after #)."),
+            (name: "count", type: "integer", description: "How many messages in all (default 30, at most 200).")
+        ], required: ["chat_id", "message_id"]),
         RealGramAITool(name: "get_chat_info", description: "A chat's title, type, username and whether it is muted.", properties: [
             (name: "chat_id", type: "string", description: "The chat.")
         ], required: ["chat_id"]),
-        RealGramAITool(name: "send_message", description: "Send a text message to a chat from the user's account.", properties: [
+        RealGramAITool(name: "send_message", description: "Send a text message to a chat from the user's account, optionally as a reply to one of its messages.", properties: [
             (name: "chat_id", type: "string", description: "The chat."),
-            (name: "text", type: "string", description: "The message, exactly as it should be sent.")
+            (name: "text", type: "string", description: "The message, exactly as it should be sent."),
+            (name: "reply_to", type: "integer", description: "The id of the message to reply to (optional).")
         ], required: ["chat_id", "text"]),
         RealGramAITool(name: "set_auto_reply", description: "Turn the AI's automatic replies on or off for a private chat: while on, RealGram answers new messages there by itself.", properties: [
             (name: "chat_id", type: "string", description: "The private chat."),
@@ -220,11 +287,31 @@ public final class RealGramAIAgent {
         let focusSignal: Signal<(EnginePeer?, String?), NoError>
         if let focusPeerId = self.focusPeerId {
             let limit = RealGramAISettings.shared.config.contextMessageCount
+            let messagesSignal: Signal<[EngineMessage], NoError>
+            if let cached = self.focusMessages, !cached.isEmpty {
+                messagesSignal = context.engine.messages.realGramRecentMessages(peerId: focusPeerId, limit: 100)
+                |> take(1)
+                |> map { latest -> [EngineMessage] in
+                    // Edited and deleted messages: the latest read wins over what was cached in its range.
+                    var older = cached
+                    if let firstLatest = latest.first {
+                        older = cached.filter { $0.index < firstLatest.index }
+                    }
+                    return Array(RealGramAIHistory.merged(older + latest).suffix(limit))
+                }
+            } else {
+                if limit > 200 {
+                    self.say("Читаю переписку…", "Reading the chat…")
+                }
+                messagesSignal = RealGramAIHistory.recent(context: context, peerId: focusPeerId, limit: limit)
+            }
             focusSignal = combineLatest(
                 context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: focusPeerId)),
-                context.engine.messages.realGramRecentMessages(peerId: focusPeerId, limit: limit) |> take(1)
+                messagesSignal
             )
-            |> map { peer, messages -> (EnginePeer?, String?) in
+            |> deliverOnMainQueue
+            |> map { [weak self] peer, messages -> (EnginePeer?, String?) in
+                self?.focusMessages = messages
                 return (peer, messages.isEmpty ? nil : RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData))
             }
         } else {
@@ -332,6 +419,27 @@ public final class RealGramAIAgent {
         return line
     }
 
+    /// A number the model sent as a number or as text.
+    static func int(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber {
+            return number.intValue
+        }
+        if let string = value as? String {
+            return Int(string.trimmingCharacters(in: CharacterSet(charactersIn: " #\n")))
+        }
+        return nil
+    }
+
+    static func bool(_ value: Any?) -> Bool? {
+        if let number = value as? NSNumber {
+            return number.boolValue
+        }
+        if let string = value as? String {
+            return string.lowercased() == "true"
+        }
+        return nil
+    }
+
     private func withPeer(_ value: Any?, completion: @escaping (EnginePeer?) -> Void) {
         guard let peerId = realGramPeerId(from: value) else {
             completion(nil)
@@ -418,7 +526,8 @@ public final class RealGramAIAgent {
                 }
             }))
         case "read_chat":
-            let limit = min(200, max(1, (arguments["limit"] as? NSNumber)?.intValue ?? RealGramAISettings.shared.config.contextMessageCount))
+            let limit = min(1000, max(1, RealGramAIAgent.int(arguments["limit"]) ?? 200))
+            let beforeId = RealGramAIAgent.int(arguments["before_id"])
             self.withPeer(arguments["chat_id"], completion: { [weak self] peer in
                 guard let self else {
                     return
@@ -427,12 +536,94 @@ public final class RealGramAIAgent {
                     completion("Unknown chat_id. Look the chat up with list_chats or find_chat.")
                     return
                 }
-                self.say("Читаю «\(self.title(peer))»", "Reading «\(self.title(peer))»")
-                self.disposables.add((context.engine.messages.realGramRecentMessages(peerId: peer.id, limit: limit)
-                |> take(1)
+                let signal: Signal<[EngineMessage], NoError>
+                if let beforeId {
+                    self.say("Читаю старые сообщения «\(self.title(peer))»", "Reading older messages of «\(self.title(peer))»")
+                    signal = RealGramAIHistory.before(context: context, peerId: peer.id, beforeId: Int32(clamping: beforeId), limit: limit)
+                } else {
+                    self.say("Читаю «\(self.title(peer))»", "Reading «\(self.title(peer))»")
+                    signal = RealGramAIHistory.recent(context: context, peerId: peer.id, limit: limit)
+                }
+                self.disposables.add((signal
                 |> deliverOnMainQueue).startStrict(next: { messages in
                     if messages.isEmpty {
-                        completion("The chat has no messages.")
+                        completion(beforeId == nil ? "The chat has no messages." : "No older messages: this is the start of the chat.")
+                    } else {
+                        var text = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
+                        if messages.count >= limit, let first = messages.first {
+                            text += "\n(older ones: read_chat with before_id \(first.id.id))"
+                        }
+                        completion(text)
+                    }
+                }))
+            })
+        case "search_chat":
+            let query = ((arguments["query"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let limit = min(500, max(1, RealGramAIAgent.int(arguments["limit"]) ?? 50))
+            let fromMe = RealGramAIAgent.bool(arguments["from_me"]) ?? false
+            let fromId: EnginePeer.Id? = fromMe ? context.account.peerId : realGramPeerId(from: arguments["from_chat_id"])
+            let minDate = RealGramAIHistory.date(arguments["from_date"], endOfDay: false)
+            let maxDate = RealGramAIHistory.date(arguments["to_date"], endOfDay: true)
+            self.withPeer(arguments["chat_id"], completion: { [weak self] peer in
+                guard let self else {
+                    return
+                }
+                guard let peer else {
+                    completion("Unknown chat_id. Look the chat up with list_chats or find_chat.")
+                    return
+                }
+                if query.isEmpty && fromId == nil && minDate == nil && maxDate == nil {
+                    completion("Give a query, a sender or dates; to read the chat use read_chat.")
+                    return
+                }
+                self.say(query.isEmpty ? "Ищу в «\(self.title(peer))»" : "Ищу «\(query)» в «\(self.title(peer))»", query.isEmpty ? "Searching «\(self.title(peer))»" : "Searching «\(query)» in «\(self.title(peer))»")
+                self.disposables.add((RealGramAIHistory.searchChat(context: context, peerId: peer.id, query: query, fromId: fromId, minDate: minDate, maxDate: maxDate, limit: limit)
+                |> deliverOnMainQueue).startStrict(next: { messages in
+                    if messages.isEmpty {
+                        completion("Nothing found. Try other words (a shorter form of the word) or no dates.")
+                    } else {
+                        completion("\(messages.count) found:\n" + RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData))
+                    }
+                }))
+            })
+        case "search_all":
+            let query = ((arguments["query"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let limit = min(300, max(1, RealGramAIAgent.int(arguments["limit"]) ?? 40))
+            let minDate = RealGramAIHistory.date(arguments["from_date"], endOfDay: false)
+            let maxDate = RealGramAIHistory.date(arguments["to_date"], endOfDay: true)
+            if query.isEmpty {
+                completion("Give words to search for.")
+                return
+            }
+            self.say("Ищу «\(query)» во всех чатах", "Searching «\(query)» in all chats")
+            self.disposables.add((RealGramAIHistory.searchAll(context: context, query: query, minDate: minDate, maxDate: maxDate, limit: limit)
+            |> deliverOnMainQueue).startStrict(next: { messages in
+                if messages.isEmpty {
+                    completion("Nothing found.")
+                } else {
+                    completion("\(messages.count) found:\n" + RealGramAIText.searchLines(context: context, messages: messages, presentationData: presentationData))
+                }
+            }))
+        case "read_around":
+            let count = min(200, max(2, RealGramAIAgent.int(arguments["count"]) ?? 30))
+            guard let messageIdValue = RealGramAIAgent.int(arguments["message_id"]) else {
+                completion("Give message_id.")
+                return
+            }
+            self.withPeer(arguments["chat_id"], completion: { [weak self] peer in
+                guard let self else {
+                    return
+                }
+                guard let peer else {
+                    completion("Unknown chat_id.")
+                    return
+                }
+                self.say("Смотрю контекст в «\(self.title(peer))»", "Reading around a message in «\(self.title(peer))»")
+                let messageId = EngineMessage.Id(peerId: peer.id, namespace: Namespaces.Message.Cloud, id: Int32(clamping: messageIdValue))
+                self.disposables.add((context.engine.messages.realGramMessagesAround(messageId: messageId, count: count)
+                |> deliverOnMainQueue).startStrict(next: { messages in
+                    if messages.isEmpty {
+                        completion("That message is not loaded. Use read_chat with before_id \(messageIdValue + 1) instead.")
                     } else {
                         completion(RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData))
                     }
@@ -459,6 +650,7 @@ public final class RealGramAIAgent {
             })
         case "send_message":
             let text = ((arguments["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let replyTo = RealGramAIAgent.int(arguments["reply_to"])
             self.withPeer(arguments["chat_id"], completion: { [weak self] peer in
                 guard let self else {
                     return
@@ -474,7 +666,8 @@ public final class RealGramAIAgent {
                 let title = self.title(peer)
                 let send: () -> Void = {
                     self.say("Отправляю в «\(title)»", "Sending to «\(title)»")
-                    let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
+                    let replySubject = replyTo.map { EngineMessageReplySubject(messageId: EngineMessage.Id(peerId: peer.id, namespace: Namespaces.Message.Cloud, id: Int32(clamping: $0)), quote: nil, innerSubject: nil) }
+                    let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: replySubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
                     completion("Sent to \(title).")
                 }
                 if RealGramAISettings.shared.config.confirmBeforeSending, let confirmSend = self.confirmSend {
@@ -517,7 +710,8 @@ public func realGramAISuggestReply(context: AccountContext, peerId: EnginePeer.I
     let cancel = MetaDisposable()
 
     let signal = combineLatest(
-        context.engine.messages.realGramRecentMessages(peerId: peerId, limit: config.contextMessageCount) |> take(1),
+        // Past a few hundred messages a reply gets slower, not better.
+        RealGramAIHistory.recent(context: context, peerId: peerId, limit: min(config.contextMessageCount, 300)),
         context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)),
         context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     )

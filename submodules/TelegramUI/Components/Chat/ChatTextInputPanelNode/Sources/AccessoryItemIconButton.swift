@@ -171,12 +171,16 @@ final class AccessoryItemIconButton: HighlightTrackingButton, GlassBackgroundVie
                 return (PresentationResourcesChat.chatInputTextFieldScheduleImage(theme), nil, strings.VoiceOver_ScheduledMessages, 1.0, UIEdgeInsets())
             case .gift:
                 return (PresentationResourcesChat.chatInputTextFieldGiftImage(theme), nil, strings.VoiceOver_GiftPremium, 1.0, UIEdgeInsets())
+            case .realGramAI:
+                let configuration = UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular)
+                let image = UIImage(systemName: "sparkles", withConfiguration: configuration)?.withTintColor(theme.chat.inputPanel.inputControlColor, renderingMode: .alwaysOriginal)
+                return (image, nil, strings.baseLanguageCode == "ru" ? "Ответ от ИИ" : "AI Reply", 1.0, UIEdgeInsets())
         }
     }
     
     private static func calculateWidth(item: ChatTextInputAccessoryItem, image: UIImage?, text: String?, strings: PresentationStrings) -> CGFloat {
         switch item {
-        case .input, .botInput, .silentPost, .commands, .scheduledMessages, .gift, .suggestPost:
+        case .input, .botInput, .silentPost, .commands, .scheduledMessages, .gift, .suggestPost, .realGramAI:
             return 32.0
         case let .messageAutoremoveTimeout(timeout):
             var imageWidth = (image?.size.width ?? 0.0) + CGFloat(8.0)

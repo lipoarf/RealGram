@@ -12,6 +12,7 @@ public enum ChatTextInputAccessoryItem: Equatable {
         case scheduledMessages
         case gift
         case suggestPost
+        case realGramAI
     }
     
     public enum InputMode: Hashable {
@@ -29,6 +30,8 @@ public enum ChatTextInputAccessoryItem: Equatable {
     case scheduledMessages
     case gift
     case suggestPost
+    /// RealGram's Chat v2: the AI writes a reply into the empty input field.
+    case realGramAI
     
     public var key: Key {
         switch self {
@@ -48,6 +51,8 @@ public enum ChatTextInputAccessoryItem: Equatable {
             return .gift
         case .suggestPost:
             return .suggestPost
+        case .realGramAI:
+            return .realGramAI
         }
     }
 }

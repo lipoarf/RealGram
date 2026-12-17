@@ -65,6 +65,8 @@ import ChatInputContextPanelNode
 import RasterizedCompositionComponent
 import RichTextEditorUIKit
 import RichTextEditorCore
+import RealGramUI
+import RealGramCore
 
 /// The chat composer's inline custom-emoji view already exposes `dynamicColor` (forwarding to its backing
 /// `InlineStickerItemLayer`), so it satisfies the editor's emoji-view contract as-is. Declared here (the one
@@ -426,6 +428,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     /// The chat whose "Always use in this chat" AI parameters are followed.
     private var alwaysAIPeerId: EnginePeer.Id?
     private let alwaysAIDisposable = MetaDisposable()
+    private let realGramSuggestDisposable = MetaDisposable()
     var dictation: ChatTextInputPanelDictation {
         if let current = self.dictationStorage {
             return current
@@ -1257,6 +1260,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.agentMenuCooldown.cancel()
         self.dictationLanguageUsageDisposable.dispose()
         self.alwaysAIDisposable.dispose()
+        self.realGramSuggestDisposable.dispose()
         self.tooltipController?.dismiss()
         self.currentEmojiSuggestion?.disposable.dispose()
     }
@@ -7275,6 +7279,31 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         self.interfaceInteraction?.stopIncomingStreamingMessage()
     }
     
+    /// RealGram's Chat v2: the AI writes the reply it would send into the input field, as it streams in.
+    private func realGramSuggestReply() {
+        guard let context = self.context, let interfaceInteraction = self.interfaceInteraction, let peerId = self.presentationInterfaceState?.chatLocation.peerId else {
+            return
+        }
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        interfaceInteraction.displayUndo(.info(title: nil, text: RealGramStrings.t(presentationData, "ИИ пишет ответ…", "The AI is writing a reply…"), timeout: 3.0, customUndoText: nil))
+        self.realGramSuggestDisposable.set(realGramAISuggestReply(context: context, peerId: peerId, message: nil, onPartial: { [weak interfaceInteraction] text in
+            interfaceInteraction?.updateTextInputStateAndMode { _, inputMode in
+                return (ChatTextInputState(inputText: NSAttributedString(string: text)), inputMode)
+            }
+        }, completion: { [weak interfaceInteraction] result in
+            switch result {
+            case let .success(text):
+                if !text.isEmpty {
+                    interfaceInteraction?.updateTextInputStateAndMode { _, inputMode in
+                        return (ChatTextInputState(inputText: NSAttributedString(string: text)), inputMode)
+                    }
+                }
+            case let .failure(error):
+                interfaceInteraction?.displayUndo(.info(title: nil, text: error.text, timeout: 5.0, customUndoText: nil))
+            }
+        }))
+    }
+
     @objc func accessoryItemButtonPressed(_ button: UIView) {
         for (item, currentButton) in self.accessoryItemButtons {
             if currentButton === button {
@@ -7314,6 +7343,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     self.interfaceInteraction?.openPremiumGift()
                 case .suggestPost:
                     self.interfaceInteraction?.openSuggestPost(nil, .default)
+                case .realGramAI:
+                    self.realGramSuggestReply()
                 }
                 break
             }

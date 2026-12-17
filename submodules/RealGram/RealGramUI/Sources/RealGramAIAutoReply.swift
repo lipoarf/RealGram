@@ -164,7 +164,7 @@ public final class RealGramAIAutoReply {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
 
         let signal = combineLatest(
-            context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: config.contextMessageCount) |> take(1),
+            context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: min(config.contextMessageCount, 150)) |> take(1),
             context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: key.accountPeerId)),
             context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: key.peerId))
         )

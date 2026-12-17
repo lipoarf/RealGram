@@ -14,11 +14,13 @@ private final class RealGramSettingsControllerArguments {
     let update: ((inout RealGramSettingsValues) -> Void) -> Void
     let openAssistant: () -> Void
     let openAISettings: () -> Void
+    let openThemes: () -> Void
 
-    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void) {
+    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void) {
         self.update = update
         self.openAssistant = openAssistant
         self.openAISettings = openAISettings
+        self.openThemes = openThemes
     }
 }
 
@@ -77,6 +79,9 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     case protectionFooter(String)
 
     case designHeader(String)
+    case themes(String)
+    case chatV2(String, Bool)
+    case chatListV2(String, Bool)
     case profileV2(String, Bool)
     case settingsV2(String, Bool)
     case designFooter(String)
@@ -95,7 +100,7 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return RealGramSettingsSection.messages.rawValue
         case .chatsHeader, .unlimitedPins, .hideSponsored, .chatsFooter:
             return RealGramSettingsSection.chats.rawValue
-        case .designHeader, .profileV2, .settingsV2, .designFooter:
+        case .designHeader, .themes, .chatV2, .chatListV2, .profileV2, .settingsV2, .designFooter:
             return RealGramSettingsSection.design.rawValue
         case .noticeHeader, .sendNoticePrivate, .sendNoticeGroups, .noticeFooter:
             return RealGramSettingsSection.notice.rawValue
@@ -176,14 +181,20 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return 42
         case .designHeader:
             return 45
-        case .profileV2:
+        case .themes:
             return 46
-        case .settingsV2:
+        case .chatV2:
             return 47
-        case .designFooter:
+        case .chatListV2:
             return 48
-        case .credit:
+        case .profileV2:
+            return 49
+        case .settingsV2:
             return 50
+        case .designFooter:
+            return 51
+        case .credit:
+            return 60
         }
     }
 
@@ -218,8 +229,20 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.adsSettingsIcon) { value in
                 arguments.update { $0.hideSponsoredMessages = value }
             }
+        case let .themes(title):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.themesSettingsIcon, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.openThemes()
+            })
+        case let .chatV2(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.chatSettingsIcon) { value in
+                arguments.update { $0.chatV2Style = value }
+            }
+        case let .chatListV2(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.chatListSettingsIcon) { value in
+                arguments.update { $0.chatListV2Style = value }
+            }
         case let .profileV2(title, value):
-            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.designSettingsIcon) { value in
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.profileSettingsIcon) { value in
                 arguments.update { $0.profileV2Style = value }
             }
         case let .settingsV2(title, value):
@@ -329,9 +352,12 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     entries.append(.protectionFooter(strings.protectionFooter))
 
     entries.append(.designHeader(t("ОФОРМЛЕНИЕ", "DESIGN")))
-    entries.append(.profileV2(t("Новый профиль (Profile v2)", "New Profile (Profile v2)"), values.profileV2Style))
-    entries.append(.settingsV2(t("Новые настройки (Settings v2)", "New Settings (Settings v2)"), values.settingsV2Style))
-    entries.append(.designFooter(t("Профили и вкладка «Настройки» в новом стиле. Новые настройки включаются после перезапуска RealGram.", "Profiles and the Settings tab in the new style. New Settings applies after RealGram restarts.")))
+    entries.append(.themes(t("Темы RealGram", "RealGram Themes")))
+    entries.append(.chatV2(t("Чат v2", "Chat v2"), values.chatV2Style))
+    entries.append(.chatListV2(t("Список чатов v2", "Chat List v2"), values.chatListV2Style))
+    entries.append(.profileV2(t("Профиль v2", "Profile v2"), values.profileV2Style))
+    entries.append(.settingsV2(t("Настройки v2", "Settings v2"), values.settingsV2Style))
+    entries.append(.designFooter(t("Фирменные темы с анимированным фоном. Чат v2: сообщения улетают с пружинной анимацией, ИИ-подсказки прямо в поле ввода. Список чатов v2 остаётся, даже если Telegram отключает его на сервере. Список чатов и настройки v2 включаются после перезапуска RealGram.", "Branded themes with animated backgrounds. Chat v2: sent messages fly in on springs, AI suggestions right in the input field. Chat List v2 stays even when Telegram's server turns it off. Chat List and Settings v2 apply after RealGram restarts.")))
 
     entries.append(.credit(RealGramTexts.credit))
 
@@ -370,6 +396,8 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
         pushControllerImpl?(realGramAssistantController(context: context, focusPeerId: nil))
     }, openAISettings: {
         pushControllerImpl?(realGramAISettingsController(context: context))
+    }, openThemes: {
+        pushControllerImpl?(realGramThemesController(context: context))
     })
 
     let signal = combineLatest(queue: .mainQueue(),

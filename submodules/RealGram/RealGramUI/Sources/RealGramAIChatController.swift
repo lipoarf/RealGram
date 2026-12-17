@@ -375,9 +375,9 @@ public func realGramAssistantController(context: AccountContext, focusPeerId: En
     let emptyTitle = RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant")
     var emptyText: String
     if focusPeerId != nil {
-        emptyText = RealGramStrings.t(presentationData, "Знает последние сообщения этого чата. Спросите, что ответить, попросите пересказать, объяснить или написать за вас.", "Knows this chat's latest messages. Ask what to answer, or ask to sum up, explain or write for you.")
+        emptyText = RealGramStrings.t(presentationData, "Читает этот чат целиком и ищет в нём что угодно: слова, ссылки, кто что сказал и когда. Спросите, что ответить, попросите пересказать, найти или написать за вас.", "Reads this whole chat and finds anything in it: words, links, who said what and when. Ask what to answer, or ask to sum up, find or write for you.")
     } else {
-        emptyText = RealGramStrings.t(presentationData, "Читает ваши чаты, пишет людям от вашего имени, пересказывает переписки и включает автоответ.", "Reads your chats, writes to people for you, sums up conversations and switches auto-replies on.")
+        emptyText = RealGramStrings.t(presentationData, "Читает и ищет по всем вашим чатам, пишет людям от вашего имени, пересказывает переписки и включает автоответ.", "Reads and searches all your chats, writes to people for you, sums up conversations and switches auto-replies on.")
     }
     if !RealGramAISettings.shared.config.isReady {
         emptyText += "\n\n" + RealGramStrings.t(presentationData, "Сначала добавьте ключ: Настройки ▸ RealGram ▸ Настройки ИИ.", "First add a key: Settings ▸ RealGram ▸ AI Settings.")

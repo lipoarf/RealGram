@@ -67,6 +67,41 @@ public extension TelegramEngine.Messages {
         |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
     }
 
+    /// RealGram: up to `count` messages of a chat around `messageId` (it included), oldest first. Missing ones are
+    /// fetched from the server; after 15 s whatever is stored is given. Empty when the message is not stored.
+    func realGramMessagesAround(messageId: EngineMessage.Id, count: Int) -> Signal<[EngineMessage], NoError> {
+        let account = self.account
+        return account.postbox.transaction { transaction -> MessageIndex? in
+            return transaction.getMessage(messageId)?.index
+        }
+        |> mapToSignal { index -> Signal<[EngineMessage], NoError> in
+            guard let index else {
+                return .single([])
+            }
+            let peerId = messageId.peerId
+            let stored: Signal<[EngineMessage], NoError> = account.postbox.transaction { transaction -> [EngineMessage] in
+                let half = max(1, count / 2)
+                let older = transaction.getMessages(peerId: peerId, namespace: messageId.namespace, from: index, includeFrom: true, to: MessageIndex.lowerBound(peerId: peerId, namespace: messageId.namespace), limit: half + 1)
+                let newer = transaction.getMessages(peerId: peerId, namespace: messageId.namespace, from: index, includeFrom: false, to: MessageIndex.upperBound(peerId: peerId, namespace: messageId.namespace), limit: half)
+                var result = older + newer
+                result.sort(by: { $0.index < $1.index })
+                return result.map { EngineMessage($0) }
+            }
+            guard let viewTracker = account.viewTracker else {
+                return stored
+            }
+            return viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: nil), index: .message(index), anchorIndex: .message(index), count: count, fixedCombinedReadStates: nil)
+            |> filter { view in
+                return !view.0.isLoading
+            }
+            |> take(1)
+            |> map { view -> [EngineMessage] in
+                return view.0.entries.map { EngineMessage($0.message) }
+            }
+            |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
+        }
+    }
+
     /// RealGram: the main chat list's first `limit` chats, as the assistant lists them.
     func realGramRecentChats(limit: Int) -> Signal<[RealGramChatSummary], NoError> {
         return self.chatList(group: .root, count: limit)

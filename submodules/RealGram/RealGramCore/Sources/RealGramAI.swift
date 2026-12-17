@@ -14,7 +14,8 @@ public struct RealGramAIConfig: Equatable {
     public var temperature: Double
     /// The assistant asks before it sends a message in a chat.
     public var confirmBeforeSending: Bool
-    /// How many of a chat's last messages the AI reads as context.
+    /// How many of a chat's last messages the AI reads as context (`unlimitedContext`: the whole chat, within
+    /// `contextCharacterBudget`). Older ones it can still read and search through its tools.
     public var contextMessageCount: Int
     /// Seconds an auto-reply waits before it answers (so several messages in a row get one answer).
     public var autoReplyDelay: Int
@@ -28,10 +29,17 @@ public struct RealGramAIConfig: Equatable {
         persona: "",
         temperature: 0.7,
         confirmBeforeSending: true,
-        contextMessageCount: 40,
+        contextMessageCount: 200,
         autoReplyDelay: 3,
         autoReplySignature: false
     )
+
+    /// `contextMessageCount` for "the whole chat".
+    public static let unlimitedContext = 100_000
+    /// The choices Settings offers for `contextMessageCount`.
+    public static let contextChoices: [Int] = [50, 200, 500, 2000, RealGramAIConfig.unlimitedContext]
+    /// At most this many characters of a chat go into one request (about 80k tokens), newest kept.
+    public static let contextCharacterBudget = 240_000
 
     public var effectiveApiKey: String {
         let key = self.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -91,6 +99,11 @@ public final class RealGramAISettings: @unchecked Sendable {
         func int(_ key: String, _ fallback: Int) -> Int {
             return defaults.object(forKey: key) == nil ? fallback : defaults.integer(forKey: key)
         }
+        // 40 and 100 were the choices before the long ones: both become the new default.
+        var contextMessageCount = int(Key.contextMessageCount, d.contextMessageCount)
+        if contextMessageCount == 40 || contextMessageCount == 100 || contextMessageCount <= 0 {
+            contextMessageCount = d.contextMessageCount
+        }
         let temperature: Double = defaults.object(forKey: Key.temperature) == nil ? d.temperature : defaults.double(forKey: Key.temperature)
         self.current = RealGramAIConfig(
             endpoint: string(Key.endpoint, d.endpoint),
@@ -99,7 +112,7 @@ public final class RealGramAISettings: @unchecked Sendable {
             persona: string(Key.persona, d.persona),
             temperature: temperature,
             confirmBeforeSending: bool(Key.confirmBeforeSending, d.confirmBeforeSending),
-            contextMessageCount: int(Key.contextMessageCount, d.contextMessageCount),
+            contextMessageCount: contextMessageCount,
             autoReplyDelay: int(Key.autoReplyDelay, d.autoReplyDelay),
             autoReplySignature: bool(Key.autoReplySignature, d.autoReplySignature)
         )

@@ -23,6 +23,7 @@ import RealGramUI
 enum RealGramSettingsRow {
     case settings
     case assistant
+    case themes
     case ghost
 }
 
@@ -98,6 +99,8 @@ enum SettingsRowBuilder {
             realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.settings", icon: realGramSettingsIcon, title: "RealGram", value: .none, rowsContext: c, contents: &contents))
             actions["realgram.assistant"] = .realGram(.assistant)
             realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.assistant", icon: RealGramIcons.aiSettingsIcon, title: RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant"), value: .none, rowsContext: c, contents: &contents))
+            actions["realgram.themes"] = .realGram(.themes)
+            realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.themes", icon: RealGramIcons.themesSettingsIcon, title: RealGramStrings.t(presentationData, "Темы RealGram", "RealGram Themes"), value: .none, rowsContext: c, contents: &contents))
             actions["realgram.ghost"] = .realGram(.ghost)
             realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.ghost", icon: realGramGhostSettingsIcon, title: RealGramStrings.s(presentationData).ghostMode, value: .text(isGhost ? RealGramStrings.t(presentationData, "Вкл", "On") : RealGramStrings.t(presentationData, "Выкл", "Off")), hasArrow: false, rowsContext: c, contents: &contents))
             sections.append(ProfileSectionStackView.Section(id: "settings.realgram", header: nil, rows: realGramRows, footer: nil))

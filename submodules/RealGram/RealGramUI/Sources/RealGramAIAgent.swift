@@ -301,7 +301,7 @@ enum RealGramAIText {
         for person in labels.people {
             people.append("\(person.label) (\(person.detail))")
         }
-        if kind == "private" && labels.people.isEmpty, let chat {
+        if kind == "private" && labels.people.isEmpty && chat != nil {
             people.append("\(title) (the other person, has not written in the messages below)")
         }
         lines.append("People: " + people.joined(separator: "; "))

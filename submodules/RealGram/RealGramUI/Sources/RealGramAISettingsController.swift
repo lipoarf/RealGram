@@ -14,12 +14,14 @@ private final class RealGramAISettingsArguments {
     let test: () -> Void
     let disableAllAutoReplies: () -> Void
     let openAssistant: () -> Void
+    let clearMemory: () -> Void
 
-    init(update: @escaping ((inout RealGramAIConfig) -> Void) -> Void, test: @escaping () -> Void, disableAllAutoReplies: @escaping () -> Void, openAssistant: @escaping () -> Void) {
+    init(update: @escaping ((inout RealGramAIConfig) -> Void) -> Void, test: @escaping () -> Void, disableAllAutoReplies: @escaping () -> Void, openAssistant: @escaping () -> Void, clearMemory: @escaping () -> Void) {
         self.update = update
         self.test = test
         self.disableAllAutoReplies = disableAllAutoReplies
         self.openAssistant = openAssistant
+        self.clearMemory = clearMemory
     }
 }
 
@@ -27,6 +29,7 @@ private enum RealGramAISettingsSection: Int32 {
     case connection
     case behaviour
     case context
+    case memory
     case persona
     case autoReply
 }
@@ -48,6 +51,10 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     case contextOption(Int32, String, Int, Bool)
     case contextFooter(String)
 
+    case memoryHeader(String)
+    case clearMemory(String)
+    case memoryFooter(String)
+
     case personaHeader(String)
     case persona(String, String)
     case personaFooter(String)
@@ -65,6 +72,8 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return RealGramAISettingsSection.behaviour.rawValue
         case .contextHeader, .contextOption, .contextFooter:
             return RealGramAISettingsSection.context.rawValue
+        case .memoryHeader, .clearMemory, .memoryFooter:
+            return RealGramAISettingsSection.memory.rawValue
         case .personaHeader, .persona, .personaFooter:
             return RealGramAISettingsSection.persona.rawValue
         case .autoReplyHeader, .openAssistant, .disableAutoReplies, .autoReplyFooter:
@@ -100,6 +109,12 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return 16 + index
         case .contextFooter:
             return 30
+        case .memoryHeader:
+            return 40
+        case .clearMemory:
+            return 41
+        case .memoryFooter:
+            return 42
         case .personaHeader:
             return 60
         case .persona:
@@ -124,9 +139,9 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramAISettingsArguments
         switch self {
-        case let .connectionHeader(text), let .behaviourHeader(text), let .contextHeader(text), let .personaHeader(text), let .autoReplyHeader(text):
+        case let .connectionHeader(text), let .behaviourHeader(text), let .contextHeader(text), let .memoryHeader(text), let .personaHeader(text), let .autoReplyHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .connectionFooter(text), let .behaviourFooter(text), let .contextFooter(text), let .personaFooter(text), let .autoReplyFooter(text):
+        case let .connectionFooter(text), let .behaviourFooter(text), let .contextFooter(text), let .memoryFooter(text), let .personaFooter(text), let .autoReplyFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .endpoint(title, value):
             return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title), text: value, placeholder: RealGramAIConfig.defaultEndpoint, type: .regular(capitalization: false, autocorrection: false), sectionId: self.section, textUpdated: { text in
@@ -156,6 +171,10 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .left, checked: checked, zeroSeparatorInsets: false, sectionId: self.section, action: {
                 arguments.update { $0.contextMessageCount = value }
             })
+        case let .clearMemory(title):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .destructive, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.clearMemory()
+            })
         case let .persona(placeholder, value):
             return ItemListMultilineInputItem(presentationData: presentationData, systemStyle: .glass, text: value, placeholder: placeholder, maxLength: ItemListMultilineInputItemTextLimit(value: 2000, display: false), sectionId: self.section, style: .blocks, textUpdated: { text in
                 arguments.update { $0.persona = text }
@@ -172,7 +191,7 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     }
 }
 
-private func realGramAISettingsEntries(presentationData: PresentationData, config: RealGramAIConfig, autoReplyCount: Int) -> [RealGramAISettingsEntry] {
+private func realGramAISettingsEntries(presentationData: PresentationData, config: RealGramAIConfig, autoReplyCount: Int, memoryCount: Int) -> [RealGramAISettingsEntry] {
     let t: (String, String) -> String = { russian, english in
         return RealGramStrings.t(presentationData, russian, english)
     }
@@ -202,6 +221,12 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
         entries.append(.contextOption(Int32(index), title, value, value == current))
     }
     entries.append(.contextFooter(t("Столько сообщений чата ИИ видит в каждом ответе. Остальное он находит сам: читает историю дальше назад и ищет по словам, людям и датам в одном чате или во всех. Чем больше, тем дольше первый ответ.", "This many of a chat's messages go with every answer. The rest the AI looks up itself: it reads further back and searches by words, people and dates in one chat or all of them. More means a slower first answer.")))
+
+    entries.append(.memoryHeader(t("ПАМЯТЬ ИИ", "AI MEMORY")))
+    if memoryCount > 0 {
+        entries.append(.clearMemory(t("Очистить память (\(memoryCount))", "Clear Memory (\(memoryCount))")))
+    }
+    entries.append(.memoryFooter(t("Скажите ассистенту «запомни, что…» — он сохранит это о вас или о чате и будет учитывать во всех ответах и автоответах. «Забудь…» удаляет заметку.", "Tell the assistant \"remember that…\" and it keeps it about you or about a chat, in every answer and auto-reply. \"Forget…\" deletes a note.") + (memoryCount == 0 ? t(" Сейчас заметок нет.", " There are no notes yet.") : "")))
 
     entries.append(.personaHeader(t("ВАШИ ИНСТРУКЦИИ", "YOUR INSTRUCTIONS")))
     entries.append(.persona(t("Например: пиши коротко, без смайликов, на «ты»", "For example: write briefly, informally, no emoji"), config.persona))
@@ -245,6 +270,9 @@ public func realGramAISettingsController(context: AccountContext) -> ViewControl
         autoRepliesUpdated.set(0)
     }, openAssistant: {
         pushControllerImpl?(realGramAssistantController(context: context, focusPeerId: nil))
+    }, clearMemory: {
+        RealGramAIMemory.shared.clearAll(accountPeerId: accountPeerId)
+        autoRepliesUpdated.set(0)
     })
 
     let signal = combineLatest(queue: .mainQueue(),
@@ -256,7 +284,7 @@ public func realGramAISettingsController(context: AccountContext) -> ViewControl
         let title = RealGramStrings.t(presentationData, "Настройки ИИ", "AI Settings")
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let count = RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId).count
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramAISettingsEntries(presentationData: presentationData, config: config, autoReplyCount: count), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramAISettingsEntries(presentationData: presentationData, config: config, autoReplyCount: count, memoryCount: RealGramAIMemory.shared.count(accountPeerId: accountPeerId)), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

@@ -1431,6 +1431,13 @@ public protocol RealGramTitledChatContents: AnyObject {
     var realGramEmptyTitle: String { get }
 }
 
+/// RealGram: the AI's chat, shown as welcome messages' custom chat (`.welcomeMessages`: an input panel whose messages
+/// go to `enqueueMessages`) with its own title, empty state, input placeholder and the usual back button.
+public protocol RealGramAIChatContents: RealGramTitledChatContents {
+    var realGramEmptyText: String { get }
+    var realGramPlaceholder: String { get }
+}
+
 public enum ChatHistoryListDisplayHeaders {
     case none
     case all

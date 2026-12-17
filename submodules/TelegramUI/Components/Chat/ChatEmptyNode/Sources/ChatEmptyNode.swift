@@ -680,10 +680,15 @@ private final class ChatEmptyNodeCloudChatContent: ASDisplayNode, ChatEmptyNodeC
                 case .welcomeMessages:
                     iconName = "Chat/Empty Chat/GreetingShortcut"
                     centerText = true
-                    titleString = interfaceState.strings.WelcomeMessages_EmptyTitle
-                    strings = [
-                        interfaceState.strings.WelcomeMessages_EmptyText
-                    ]
+                    if let aiContents = customChatContents as? RealGramAIChatContents {
+                        titleString = aiContents.realGramEmptyTitle
+                        strings = [aiContents.realGramEmptyText]
+                    } else {
+                        titleString = interfaceState.strings.WelcomeMessages_EmptyTitle
+                        strings = [
+                            interfaceState.strings.WelcomeMessages_EmptyText
+                        ]
+                    }
                 }
             } else {
                 titleString = interfaceState.strings.Conversation_CloudStorageInfo_Title

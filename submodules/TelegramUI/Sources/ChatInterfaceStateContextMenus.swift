@@ -1220,64 +1220,55 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             })))
         }
 
-        // RealGram: the AI on this message: a reply put into the input field, an explanation, a translation, a summary.
+        // RealGram: the AI on this message, without windows over the chat: a suggested reply streams into the input
+        // field; Explain, Translate, Sum Up and Ask open the AI's chat about this chat with the request in it.
         if messages.count == 1, let realGramPeerId = chatPresentationInterfaceState.chatLocation.peerId, realGramPeerId.namespace != Namespaces.Peer.SecretChat {
             let realGramPresentationData = context.sharedContext.currentPresentationData.with { $0 }
             let realGramMessage = EngineMessage(message)
-            let realGramRun: (RealGramAIChatTask) -> Void = { task in
-                var cancelImpl: (() -> Void)?
-                let statusController = OverlayStatusController(theme: realGramPresentationData.theme, type: .loading(cancelled: {
-                    cancelImpl?()
-                }))
-                controllerInteraction.presentController(statusController, nil)
-                let disposable = realGramAIRun(context: context, peerId: realGramPeerId, message: realGramMessage, task: task, completion: { result in
-                    statusController.dismiss()
-                    switch result {
-                    case let .success(text):
-                        if case .reply = task {
-                            interfaceInteraction.updateTextInputStateAndMode { _, inputMode in
-                                return (ChatTextInputState(inputText: NSAttributedString(string: text)), inputMode)
-                            }
-                        } else {
-                            controllerInteraction.presentController(textAlertController(context: context, title: nil, text: text, actions: [
-                                TextAlertAction(type: .genericAction, title: realGramPresentationData.strings.Conversation_ContextMenuCopy, action: {
-                                    UIPasteboard.general.string = text
-                                }),
-                                TextAlertAction(type: .defaultAction, title: realGramPresentationData.strings.Common_OK, action: {})
-                            ]), nil)
-                        }
-                    case let .failure(error):
-                        controllerInteraction.presentController(textAlertController(context: context, title: nil, text: error.text, actions: [TextAlertAction(type: .defaultAction, title: realGramPresentationData.strings.Common_OK, action: {})]), nil)
-                    }
-                })
-                cancelImpl = {
-                    disposable.dispose()
-                }
+            let realGramQuoted = String(message.text.prefix(1500))
+            let realGramOpenChat: (String?) -> Void = { request in
+                controllerInteraction.navigationController()?.pushViewController(realGramAssistantController(context: context, focusPeerId: realGramPeerId, initialRequest: request))
             }
             actions.append(.action(ContextMenuActionItem(text: RealGramStrings.t(realGramPresentationData, "ИИ", "AI"), icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Bots"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
                 var subItems: [ContextMenuItem] = []
-                let entries: [(String, String, RealGramAIChatTask)] = [
-                    (RealGramStrings.t(realGramPresentationData, "Предложить ответ", "Suggest a Reply"), "Reply", .reply),
-                    (RealGramStrings.t(realGramPresentationData, "Объяснить", "Explain"), "Info", .explain),
-                    (RealGramStrings.t(realGramPresentationData, "Перевести", "Translate"), "Translate", .translate),
-                    (RealGramStrings.t(realGramPresentationData, "Кратко о чате", "Sum Up the Chat"), "Message", .summarize)
+                subItems.append(.action(ContextMenuActionItem(text: RealGramStrings.t(realGramPresentationData, "Предложить ответ", "Suggest a Reply"), icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    f(.dismissWithoutContent)
+                    controllerInteraction.displayUndo(.info(title: nil, text: RealGramStrings.t(realGramPresentationData, "ИИ пишет ответ в поле ввода…", "The AI is writing a reply into the input field…"), timeout: 4.0, customUndoText: nil))
+                    let _ = realGramAISuggestReply(context: context, peerId: realGramPeerId, message: realGramMessage.flags.contains(.Incoming) ? realGramMessage : nil, onPartial: { text in
+                        interfaceInteraction.updateTextInputStateAndMode { _, inputMode in
+                            return (ChatTextInputState(inputText: NSAttributedString(string: text)), inputMode)
+                        }
+                    }, completion: { result in
+                        switch result {
+                        case let .success(text):
+                            if !text.isEmpty {
+                                interfaceInteraction.updateTextInputStateAndMode { _, inputMode in
+                                    return (ChatTextInputState(inputText: NSAttributedString(string: text)), inputMode)
+                                }
+                            }
+                        case let .failure(error):
+                            controllerInteraction.displayUndo(.info(title: nil, text: error.text, timeout: 5.0, customUndoText: nil))
+                        }
+                    })
+                })))
+                let entries: [(String, String, String?)] = [
+                    (RealGramStrings.t(realGramPresentationData, "Объяснить", "Explain"), "Info", realGramQuoted.isEmpty ? nil : RealGramStrings.t(realGramPresentationData, "Объясни это сообщение: «\(realGramQuoted)»", "Explain this message: «\(realGramQuoted)»")),
+                    (RealGramStrings.t(realGramPresentationData, "Перевести", "Translate"), "Translate", realGramQuoted.isEmpty ? nil : RealGramStrings.t(realGramPresentationData, "Переведи на русский: «\(realGramQuoted)»", "Translate into English: «\(realGramQuoted)»")),
+                    (RealGramStrings.t(realGramPresentationData, "Кратко о чате", "Sum Up the Chat"), "Message", RealGramStrings.t(realGramPresentationData, "Перескажи кратко, о чём этот чат и что мне нужно ответить.", "Sum up what this chat is about and what I need to answer.")),
+                    (RealGramStrings.t(realGramPresentationData, "Спросить ИИ об этом чате", "Ask the AI About This Chat"), "Bots", nil)
                 ]
-                for (title, iconName, task) in entries {
+                for (title, iconName, request) in entries {
                     subItems.append(.action(ContextMenuActionItem(text: title, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/\(iconName)"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         f(.dismissWithoutContent)
-                        realGramRun(task)
+                        realGramOpenChat(request)
                     })))
                 }
-                subItems.append(.action(ContextMenuActionItem(text: RealGramStrings.t(realGramPresentationData, "ИИ-ассистент", "AI Assistant"), icon: { theme in
-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Bots"), color: theme.actionSheet.primaryTextColor)
-                }, action: { _, f in
-                    f(.dismissWithoutContent)
-                    controllerInteraction.navigationController()?.pushViewController(realGramAssistantController(context: context, focusPeerId: realGramPeerId))
-                })))
                 c?.pushItems(items: .single(ContextController.Items(content: .list(subItems))))
             })))
         }

@@ -64,6 +64,10 @@ func leftNavigationButtonForChatInterfaceState(_ presentationInterfaceState: Cha
         case .hashTagSearch:
             break
         case .quickReplyMessageInput, .businessLinkSetup, .welcomeMessages:
+            // RealGram: the AI's chat is pushed, so it keeps the back button.
+            if customChatContents is RealGramAIChatContents {
+                return nil
+            }
             if let currentButton = currentButton, currentButton.action == .dismiss {
                 return currentButton
             } else {

@@ -129,7 +129,14 @@ public final class RealGramAIAgent {
         self.currentRequest = nil
     }
 
-    private func systemPrompt(accountPeer: EnginePeer?, focusPeer: EnginePeer?) -> String {
+    /// Earlier turns of a conversation shown again (a reopened chat): the user's messages and the answers.
+    public func restore(turns: [(isUser: Bool, text: String)]) {
+        self.history = turns.map { turn in
+            return turn.isUser ? .user(turn.text) : RealGramAIMessage(role: .assistant, content: turn.text)
+        }
+    }
+
+    private func systemPrompt(accountPeer: EnginePeer?, focusPeer: EnginePeer?, focusTranscript: String?) -> String {
         let presentationData = self.presentationData
         let config = RealGramAISettings.shared.config
         let formatter = DateFormatter()
@@ -149,12 +156,20 @@ public final class RealGramAIAgent {
         - Read a chat (read_chat) before you summarize it or write in it, so your message fits the conversation.
         - Messages you send go out from the user's account, as the user: write as they would (their language, tone and length, as seen in their own messages), never mention being an AI unless asked.
         - Do exactly what the user asks. When a request is unclear (which chat, what to say), ask instead of acting.
-        - After acting, say briefly what you did. Answer in the user's language, short and to the point, plain text without Markdown.
+        - After acting, say briefly what you did. Answer in the user's language, short and to the point. You may use **bold** and `code`, nothing else of Markdown.
         Now: \(formatter.string(from: Date())).
         """
         if let focusPeer {
             let title = focusPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
-            prompt += "\nThe user opened you from the chat «\(title)» (chat_id \(realGramChatIdString(focusPeer.id)), \(RealGramAIText.kind(focusPeer))). Unless they say otherwise, \"this chat\" means it."
+            prompt += """
+
+            THIS CONVERSATION IS ABOUT ONE CHAT: «\(title)» (chat_id \(realGramChatIdString(focusPeer.id)), \(RealGramAIText.kind(focusPeer))). The user opened you from it.
+            Everything the user asks is about this chat unless they clearly name another one: "him", "her", "them", "here", "this chat", "the last message", "what to answer" all refer to «\(title)».
+            Its latest messages are below, oldest first ('Me'/'Я' is \(name), the user; everyone else is the other side). Answer from them directly, without tools. Use read_chat only to see older messages of this chat, send_message only to send into it when asked, and the other tools only when the user names another chat.
+            --- «\(title)» ---
+            \(focusTranscript ?? "(no messages)")
+            --- end ---
+            """
         }
         let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
         if !persona.isEmpty {
@@ -190,34 +205,50 @@ public final class RealGramAIAgent {
         ], required: ["chat_id", "enabled"])
     ]
 
-    /// Sends the user's message; `completion` gets the assistant's final answer (after any tool calls).
-    public func send(_ text: String, completion: @escaping (Result<String, RealGramAIError>) -> Void) {
+    /// Sends the user's message; `onPartial` gets the answer's text as it streams in, `completion` the final answer
+    /// (after any tool calls). With a chat in focus its latest messages go with every request, so the model answers
+    /// about that chat without looking anything up.
+    public func send(_ text: String, onPartial: @escaping (String) -> Void, completion: @escaping (Result<String, RealGramAIError>) -> Void) {
         self.generation += 1
         let generation = self.generation
         self.sanitizeHistory()
         self.history.append(.user(text))
 
-        let accountPeerSignal = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId))
-        let focusPeerSignal: Signal<EnginePeer?, NoError>
+        let context = self.context
+        let presentationData = self.presentationData
+        let accountPeerSignal = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+        let focusSignal: Signal<(EnginePeer?, String?), NoError>
         if let focusPeerId = self.focusPeerId {
-            focusPeerSignal = self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: focusPeerId))
+            let limit = RealGramAISettings.shared.config.contextMessageCount
+            focusSignal = combineLatest(
+                context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: focusPeerId)),
+                context.engine.messages.realGramRecentMessages(peerId: focusPeerId, limit: limit) |> take(1)
+            )
+            |> map { peer, messages -> (EnginePeer?, String?) in
+                return (peer, messages.isEmpty ? nil : RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData))
+            }
         } else {
-            focusPeerSignal = .single(nil)
+            focusSignal = .single((nil, nil))
         }
-        self.disposables.add((combineLatest(accountPeerSignal, focusPeerSignal)
+        self.disposables.add((combineLatest(accountPeerSignal, focusSignal)
         |> take(1)
-        |> deliverOnMainQueue).startStrict(next: { [weak self] accountPeer, focusPeer in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] accountPeer, focus in
             guard let self, self.generation == generation else {
                 return
             }
-            let system = self.systemPrompt(accountPeer: accountPeer, focusPeer: focusPeer)
-            self.step(system: system, remaining: 10, generation: generation, completion: completion)
+            let system = self.systemPrompt(accountPeer: accountPeer, focusPeer: focus.0, focusTranscript: focus.1)
+            self.step(system: system, remaining: 10, generation: generation, onPartial: onPartial, completion: completion)
         }))
     }
 
-    private func step(system: String, remaining: Int, generation: Int, completion: @escaping (Result<String, RealGramAIError>) -> Void) {
+    private func step(system: String, remaining: Int, generation: Int, onPartial: @escaping (String) -> Void, completion: @escaping (Result<String, RealGramAIError>) -> Void) {
         let client = RealGramAIClient()
-        self.currentRequest = client.complete(messages: [.system(system)] + self.history, tools: RealGramAIAgent.tools, completion: { [weak self] result in
+        self.currentRequest = client.stream(messages: [.system(system)] + self.history, tools: RealGramAIAgent.tools, onContent: { [weak self] text in
+            guard let self, self.generation == generation else {
+                return
+            }
+            onPartial(text)
+        }, completion: { [weak self] result in
             guard let self, self.generation == generation else {
                 return
             }
@@ -237,7 +268,7 @@ public final class RealGramAIAgent {
                     guard let self, self.generation == generation else {
                         return
                     }
-                    self.step(system: system, remaining: remaining - 1, generation: generation, completion: completion)
+                    self.step(system: system, remaining: remaining - 1, generation: generation, onPartial: onPartial, completion: completion)
                 })
             }
         })
@@ -478,21 +509,12 @@ public final class RealGramAIAgent {
     }
 }
 
-/// One-off AI requests about a chat: a reply to suggest, an explanation, a summary, a translation.
-public enum RealGramAIChatTask {
-    case reply
-    case explain
-    case summarize
-    case translate
-    case improve(String)
-}
-
-/// Runs `task` on the chat's last messages (and `message`, when given); `completion` gets plain text on the main queue.
-public func realGramAIRun(context: AccountContext, peerId: EnginePeer.Id, message: EngineMessage?, task: RealGramAIChatTask, completion: @escaping (Result<String, RealGramAIError>) -> Void) -> Disposable {
+/// A reply to suggest in a chat: written from the chat's latest messages (and `message`, when the user asked about
+/// one) as the user would write it. `onPartial` gets the text as it streams in; everything comes on the main queue.
+public func realGramAISuggestReply(context: AccountContext, peerId: EnginePeer.Id, message: EngineMessage?, onPartial: @escaping (String) -> Void, completion: @escaping (Result<String, RealGramAIError>) -> Void) -> Disposable {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let config = RealGramAISettings.shared.config
     let cancel = MetaDisposable()
-    let language = RealGramStrings.isRussian(presentationData) ? "Russian" : "English"
 
     let signal = combineLatest(
         context.engine.messages.realGramRecentMessages(peerId: peerId, limit: config.contextMessageCount) |> take(1),
@@ -506,37 +528,31 @@ public func realGramAIRun(context: AccountContext, peerId: EnginePeer.Id, messag
         let transcript = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
         var focus = ""
         if let message {
-            focus = "\nThe message in question (#\(message.id.id)): \(RealGramAIText.messageText(context: context, message: message, presentationData: presentationData))"
+            focus = "\nAnswer this message (#\(message.id.id)): \(RealGramAIText.messageText(context: context, message: message, presentationData: presentationData))"
         }
-        var system = "You help \(me) in the Telegram chat «\(chatTitle)». The chat's last messages, oldest first ('Me'/'Я' is \(me)):\n\(transcript)\(focus)"
+        var system = """
+        You write Telegram messages for \(me) in the chat «\(chatTitle)». Its latest messages, oldest first ('Me'/'Я' is \(me)):
+        \(transcript)
+        Write the one next message \(me) sends here, as \(me) would: the conversation's language, their tone and usual length.\(focus)
+        Output only the message text: no quotes, no name, no comments.
+        """
         let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
         if !persona.isEmpty {
             system += "\nThe user's own instructions:\n\(persona)"
         }
-        let request: String
-        switch task {
-        case .reply:
-            request = "Write the next message \(me) should send\(message != nil ? ", answering the message in question" : ""). Write it as \(me) would: the conversation's language, their tone and usual length. Output only the message text, no quotes, no comments."
-        case .explain:
-            request = "Explain the message in question\(message == nil ? " (the last message)" : ""): its meaning, context, slang or references. Answer in \(language), short, plain text."
-        case .summarize:
-            request = "Summarize the conversation: who said what, what was decided, what is still open and what \(me) may need to answer. Answer in \(language), short, plain text with short lines."
-        case .translate:
-            request = "Translate the message in question\(message == nil ? " (the last message)" : "") into \(language). Output only the translation."
-        case let .improve(draft):
-            request = "Rewrite this draft so it reads well and fits the conversation, keeping its meaning and language. Output only the new text.\nDraft: \(draft)"
-        }
         let client = RealGramAIClient(config: config)
-        let request_ = client.complete(messages: [.system(system), .user(request)], completion: { result in
+        let request = client.stream(messages: [.system(system), .user("Write the message now.")], maxTokens: 800, onContent: { text in
+            onPartial(text)
+        }, completion: { result in
             switch result {
-            case let .success(message):
-                completion(.success(RealGramAIClient.cleanText(message.content ?? "")))
+            case let .success(answer):
+                completion(.success(RealGramAIClient.cleanText(answer.content ?? "")))
             case let .failure(error):
                 completion(.failure(error))
             }
         })
         cancel.set(ActionDisposable {
-            request_.cancel()
+            request.cancel()
         })
     }))
     return cancel

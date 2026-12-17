@@ -329,14 +329,180 @@ public enum RealGramAIError: Error {
 
 public final class RealGramAICancel {
     private var task: URLSessionDataTask?
+    var streamTask: RealGramAIStreamTask?
+    private(set) var isCancelled = false
 
     init(task: URLSessionDataTask?) {
         self.task = task
     }
 
     public func cancel() {
+        self.isCancelled = true
         self.task?.cancel()
         self.task = nil
+        self.streamTask?.cancel()
+        self.streamTask = nil
+    }
+}
+
+/// One streamed chat completions request (server-sent events). An answer that is not a stream (an error, or a server
+/// that ignores `stream`) is read whole.
+final class RealGramAIStreamTask: NSObject, URLSessionDataDelegate {
+    private let request: URLRequest
+    private let onContent: (String) -> Void
+    private let completion: (Result<RealGramAIMessage, RealGramAIError>) -> Void
+
+    private let lock = NSLock()
+    private var session: URLSession?
+    private var statusCode = 0
+    private var isEventStream = false
+    private var lineBuffer = Data()
+    private var rawBody = Data()
+    private var content = ""
+    private var toolCalls: [Int: (id: String, name: String, arguments: String)] = [:]
+    private var contentDispatchPending = false
+    private var finished = false
+
+    init(request: URLRequest, onContent: @escaping (String) -> Void, completion: @escaping (Result<RealGramAIMessage, RealGramAIError>) -> Void) {
+        self.request = request
+        self.onContent = onContent
+        self.completion = completion
+        super.init()
+    }
+
+    func start() {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
+        self.session = session
+        session.dataTask(with: self.request).resume()
+    }
+
+    func cancel() {
+        self.lock.lock()
+        self.finished = true
+        self.lock.unlock()
+        self.session?.invalidateAndCancel()
+        self.session = nil
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        if let response = response as? HTTPURLResponse {
+            self.statusCode = response.statusCode
+            let contentType = (response.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            self.isEventStream = contentType.contains("event-stream") && response.statusCode < 400
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        if !self.isEventStream {
+            self.rawBody.append(data)
+            return
+        }
+        self.lineBuffer.append(data)
+        while let newline = self.lineBuffer.firstIndex(of: 10) {
+            let lineData = self.lineBuffer.subdata(in: self.lineBuffer.startIndex ..< newline)
+            self.lineBuffer.removeSubrange(self.lineBuffer.startIndex ... newline)
+            guard var line = String(data: lineData, encoding: .utf8) else {
+                continue
+            }
+            line = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.handle(line: line)
+        }
+    }
+
+    private func handle(line: String) {
+        guard line.hasPrefix("data:") else {
+            return
+        }
+        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        if payload == "[DONE]" {
+            return
+        }
+        guard let data = payload.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data), let json = object as? [String: Any] else {
+            return
+        }
+        guard let choices = json["choices"] as? [[String: Any]], let first = choices.first, let delta = first["delta"] as? [String: Any] else {
+            return
+        }
+        var contentChanged = false
+        self.lock.lock()
+        if let text = delta["content"] as? String, !text.isEmpty {
+            self.content += text
+            contentChanged = true
+        }
+        if let calls = delta["tool_calls"] as? [[String: Any]] {
+            for call in calls {
+                let index = (call["index"] as? NSNumber)?.intValue ?? 0
+                var current = self.toolCalls[index] ?? (id: "", name: "", arguments: "")
+                if let id = call["id"] as? String, !id.isEmpty {
+                    current.id = id
+                }
+                if let function = call["function"] as? [String: Any] {
+                    if let name = function["name"] as? String {
+                        current.name += name
+                    }
+                    if let arguments = function["arguments"] as? String {
+                        current.arguments += arguments
+                    }
+                }
+                self.toolCalls[index] = current
+            }
+        }
+        let shouldDispatch = contentChanged && !self.contentDispatchPending
+        if shouldDispatch {
+            self.contentDispatchPending = true
+        }
+        self.lock.unlock()
+        if shouldDispatch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: { [weak self] in
+                guard let self else {
+                    return
+                }
+                self.lock.lock()
+                self.contentDispatchPending = false
+                let text = self.content
+                let finished = self.finished
+                self.lock.unlock()
+                if !finished {
+                    self.onContent(RealGramAIClient.cleanText(text))
+                }
+            })
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        self.lock.lock()
+        if self.finished {
+            self.lock.unlock()
+            return
+        }
+        self.finished = true
+        let content = self.content
+        let toolCalls = self.toolCalls
+        self.lock.unlock()
+        session.finishTasksAndInvalidate()
+
+        let result: Result<RealGramAIMessage, RealGramAIError>
+        if let error = error as NSError? {
+            result = .failure(.network(error.localizedDescription))
+        } else if !self.isEventStream {
+            result = RealGramAIClient.parse(data: self.rawBody, statusCode: self.statusCode)
+        } else {
+            let calls = toolCalls.keys.sorted().compactMap { index -> RealGramAIToolCall? in
+                guard let call = toolCalls[index], !call.name.isEmpty else {
+                    return nil
+                }
+                return RealGramAIToolCall(id: call.id.isEmpty ? "call_\(index)" : call.id, name: call.name, arguments: call.arguments.isEmpty ? "{}" : call.arguments)
+            }
+            let text = RealGramAIClient.cleanText(content)
+            result = .success(RealGramAIMessage(role: .assistant, content: text.isEmpty ? nil : text, toolCalls: calls))
+        }
+        let completion = self.completion
+        DispatchQueue.main.async {
+            completion(result)
+        }
     }
 }
 
@@ -357,38 +523,75 @@ public final class RealGramAIClient {
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    @discardableResult
-    public func complete(messages: [RealGramAIMessage], tools: [RealGramAITool] = [], maxTokens: Int = 2000, completion: @escaping (Result<RealGramAIMessage, RealGramAIError>) -> Void) -> RealGramAICancel {
-        let config = self.config
+    /// The request for `messages`; nil when the AI is not set up or the body does not encode.
+    static func makeRequest(config: RealGramAIConfig, messages: [RealGramAIMessage], tools: [RealGramAITool], maxTokens: Int, stream: Bool) -> URLRequest? {
         guard config.isReady, let url = config.completionsURL else {
-            DispatchQueue.main.async {
-                completion(.failure(.notConfigured))
-            }
-            return RealGramAICancel(task: nil)
+            return nil
         }
-
         var body: [String: Any] = [
             "model": config.model,
             "messages": messages.map { $0.json },
             "temperature": config.temperature,
             "max_tokens": maxTokens,
-            "stream": false
+            "stream": stream
         ]
         if !tools.isEmpty {
             body["tools"] = tools.map { $0.json }
             body["tool_choice"] = "auto"
         }
-
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 180.0
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if stream {
+            request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        }
         request.setValue("Bearer \(config.effectiveApiKey)", forHTTPHeaderField: "Authorization")
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        } catch {
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else {
+            return nil
+        }
+        request.httpBody = data
+        return request
+    }
+
+    /// Streams the answer: `onContent` gets the text so far (on the main queue, at most about ten times a second),
+    /// `completion` the whole message. A server that refuses streaming is asked again without it. (The model reasons
+    /// before it answers whatever the request says: tested with `reasoning_effort`, `thinking` and
+    /// `chat_template_kwargs`, all about 4 s; speed comes from fewer round trips.)
+    @discardableResult
+    public func stream(messages: [RealGramAIMessage], tools: [RealGramAITool] = [], maxTokens: Int = 2000, onContent: @escaping (String) -> Void, completion: @escaping (Result<RealGramAIMessage, RealGramAIError>) -> Void) -> RealGramAICancel {
+        let config = self.config
+        let cancel = RealGramAICancel(task: nil)
+        func attempt(stream: Bool) {
+            guard let request = RealGramAIClient.makeRequest(config: config, messages: messages, tools: tools, maxTokens: maxTokens, stream: stream) else {
+                DispatchQueue.main.async {
+                    completion(.failure(.notConfigured))
+                }
+                return
+            }
+            let streamTask = RealGramAIStreamTask(request: request, onContent: onContent, completion: { result in
+                if cancel.isCancelled {
+                    return
+                }
+                if stream, case let .failure(error) = result, case let .server(code, _) = error, code == 400 || code == 404 || code == 422 {
+                    attempt(stream: false)
+                    return
+                }
+                completion(result)
+            })
+            cancel.streamTask = streamTask
+            streamTask.start()
+        }
+        attempt(stream: true)
+        return cancel
+    }
+
+    @discardableResult
+    public func complete(messages: [RealGramAIMessage], tools: [RealGramAITool] = [], maxTokens: Int = 2000, completion: @escaping (Result<RealGramAIMessage, RealGramAIError>) -> Void) -> RealGramAICancel {
+        let config = self.config
+        guard let request = RealGramAIClient.makeRequest(config: config, messages: messages, tools: tools, maxTokens: maxTokens, stream: false) else {
             DispatchQueue.main.async {
-                completion(.failure(.badResponse))
+                completion(.failure(.notConfigured))
             }
             return RealGramAICancel(task: nil)
         }

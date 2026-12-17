@@ -856,10 +856,12 @@ func chatHistoryEntriesForView(
                 ]
             }
         case .welcomeMessages:
-            serviceHeaders = [
-                presentationData.strings.WelcomeMessages_ServiceHeader1,
-                presentationData.strings.WelcomeMessages_ServiceHeader2
-            ]
+            if !(customChatContents is RealGramAIChatContents) {
+                serviceHeaders = [
+                    presentationData.strings.WelcomeMessages_ServiceHeader1,
+                    presentationData.strings.WelcomeMessages_ServiceHeader2
+                ]
+            }
         case .businessLinkSetup, .hashTagSearch:
             break
         }

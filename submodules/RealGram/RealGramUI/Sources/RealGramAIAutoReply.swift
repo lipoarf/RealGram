@@ -257,7 +257,8 @@ public final class RealGramAIAutoReply {
             let me = accountPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the user"
             let them = chatPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the other person"
             let transcript = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
-            let unansweredList = unanswered.map { "#\($0.id.id)" }.joined(separator: ", ")
+            let labels = RealGramAIText.Labels(context: context, messages: messages, presentationData: presentationData)
+            let unansweredList = unanswered.map { RealGramAIText.line(context: context, message: $0, presentationData: presentationData, labels: labels) }.joined(separator: "\n")
             var system = """
             You answer Telegram messages for \(me) while they are away, in their name, in the chat with \(them). To \(them) it must read exactly as if \(me) wrote it: never say or hint that an AI or a bot is answering.
             \(RealGramAIText.now())
@@ -266,7 +267,8 @@ public final class RealGramAIAutoReply {
             \(RealGramAIText.generalMemory(context: context))
             The conversation:
             \(transcript)
-            \(them) has just written \(unansweredList), which ME has not answered yet.
+            \(them)'s new messages, which ME has not answered yet (the same lines as at the end of the conversation; for each reply, see whose message and which text it answers):
+            \(unansweredList)
 
             \(style.prompt(name: me))
 

@@ -123,6 +123,8 @@ enum RealGramAIText {
     /// share one (their @username, else the end of their id), so the same person has the same label everywhere.
     struct Labels {
         let byPeer: [EnginePeer.Id: String]
+        /// The messages at hand, to find what a reply answers when the reply does not carry it.
+        let byId: [EngineMessage.Id: EngineMessage]
         let people: [(label: String, detail: String)]
 
         static let me = "ME"
@@ -181,6 +183,11 @@ enum RealGramAIText {
                 people.append((label: label, detail: detail.joined(separator: ", ")))
             }
             self.byPeer = byPeer
+            var byId: [EngineMessage.Id: EngineMessage] = [:]
+            for message in messages {
+                byId[message.id] = message
+            }
+            self.byId = byId
             self.people = people
         }
 
@@ -211,28 +218,16 @@ enum RealGramAIText {
         var marks: [String] = []
         for attribute in message.attributes {
             if let attribute = attribute as? ReplyMessageAttribute {
-                var mark = "↩ #\(attribute.messageId.id)"
-                if let replied = message.associatedMessages[attribute.messageId] {
-                    let repliedMessage = EngineMessage(replied)
-                    let repliedAuthor = labels.byPeer[repliedMessage.author?.id ?? context.account.peerId] ?? repliedMessage.author.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "?"
-                    let quoted = attribute.quote?.text ?? RealGramAIText.messageText(context: context, message: repliedMessage, presentationData: presentationData)
-                    mark += " \(repliedMessage.flags.contains(.Incoming) ? repliedAuthor : Labels.me) «\(RealGramAIText.snippet(quoted, 80))»"
-                } else if let quote = attribute.quote {
-                    mark += " «\(RealGramAIText.snippet(quote.text, 80))»"
-                }
-                if attribute.messageId.peerId != message.id.peerId {
-                    mark += " (in another chat)"
-                }
-                marks.append(mark)
+                marks.append(RealGramAIText.replyMark(context: context, message: message, attribute: attribute, labels: labels, presentationData: presentationData))
             } else if let attribute = attribute as? QuotedReplyMessageAttribute {
-                var mark = "↩ a message"
+                var mark = "↩ replying to a message from another chat"
                 if let authorName = attribute.authorName {
-                    mark += " of \(authorName)"
+                    mark += ", by \(authorName)"
                 }
                 if let quote = attribute.quote {
-                    mark += " «\(RealGramAIText.snippet(quote.text, 80))»"
+                    mark += ", quoting «\(RealGramAIText.snippet(quote.text, 300))»"
                 }
-                marks.append(mark + " (in another chat)")
+                marks.append(mark)
             } else if attribute is EditedMessageAttribute {
                 marks.append("edited")
             }
@@ -253,6 +248,48 @@ enum RealGramAIText {
         }
         let markText = marks.isEmpty ? "" : " [" + marks.joined(separator: "; ") + "]"
         return "#\(message.id.id) [\(date)] \(author)\(markText): \(text)"
+    }
+
+    /// What a reply answers, spelled out: whose message (ME's, the replier's own earlier one, or someone else's), its
+    /// id and its text, and the part quoted when only a part is.
+    private static func replyMark(context: AccountContext, message: EngineMessage, attribute: ReplyMessageAttribute, labels: Labels, presentationData: PresentationData) -> String {
+        let targetId = attribute.messageId
+        if targetId.peerId != message.id.peerId {
+            var mark = "↩ replying to a message from another chat"
+            if let quote = attribute.quote {
+                mark += ", quoting «\(RealGramAIText.snippet(quote.text, 300))»"
+            }
+            return mark
+        }
+        let target = message.associatedMessages[targetId].map { EngineMessage($0) } ?? labels.byId[targetId]
+        guard let target else {
+            var mark = "↩ replying to message #\(targetId.id) (not in view: read_around shows it)"
+            if let quote = attribute.quote {
+                mark += ", quoting «\(RealGramAIText.snippet(quote.text, 300))»"
+            }
+            return mark
+        }
+        let messageIsMine = !message.flags.contains(.Incoming)
+        let targetIsMine = !target.flags.contains(.Incoming)
+        let whose: String
+        if messageIsMine && targetIsMine {
+            whose = "ME's own earlier message"
+        } else if targetIsMine {
+            whose = "ME's message"
+        } else if !messageIsMine, let author = message.author, let targetAuthor = target.author, author.id == targetAuthor.id {
+            whose = "their own earlier message"
+        } else if let targetAuthor = target.author {
+            let label = labels.byPeer[targetAuthor.id] ?? targetAuthor.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+            whose = "\(label)'s message"
+        } else {
+            whose = "a message"
+        }
+        let text = RealGramAIText.messageText(context: context, message: target, presentationData: presentationData)
+        var mark = "↩ replying to \(whose) #\(targetId.id) «\(RealGramAIText.snippet(text, 300))»"
+        if let quote = attribute.quote, attribute.isQuote {
+            mark += ", quoting only «\(RealGramAIText.snippet(quote.text, 300))»"
+        }
+        return mark
     }
 
     /// The opening of a chat's block: which chat it is and who is in it.
@@ -334,7 +371,8 @@ enum RealGramAIText {
         How chats are shown to you:
         - Each chat is one block: <chat title="…" chat_id="…" type="…"> … </chat>. Its "People:" line names everyone who writes in it; ME is always \(userName), the user. Every other name is a different person, and one name always means the same person.
         - Inside, a line for each day ('--- Friday 18.12.2026 (today) ---'), then one line a message, oldest first: '#id [HH:mm] author [marks]: text'. Search hits carry their full date.
-        - Marks: '↩ #120 Anna «…»' means the message answers message #120 by Anna, which said «…»: read a reply together with what it answers. 'forwarded from X' means the words are X's, passed on by the author, not the author's own. 'edited' means it was changed after sending.
+        - Replies: '↩ replying to ME's message #120 «…»' means the author answers what ME wrote in #120, whose text follows; 'their own earlier message' means they go on with their own thought; 'Anna's message' means they answer Anna; 'quoting only «…»' means they answer just that part. Always read a reply together with the message it answers: "yes", "no", "me too", "why" and the like mean nothing without it. A reply is not about the message just above it, but about the one it names.
+        - 'forwarded from X' means the words are X's, passed on by the author, not the author's own. 'edited' means it was changed after sending.
         - <memory …> holds notes saved earlier about that chat or about the user: true unless newer messages show otherwise.
         Keeping context straight:
         - Never mix two chats: a message, a promise or a fact belongs to the chat whose block it is in, and to the person whose label it has. When you speak of something said, say who said it and when.

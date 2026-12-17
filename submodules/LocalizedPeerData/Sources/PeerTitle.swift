@@ -34,6 +34,10 @@ public extension EnginePeer {
             if user.id.isReplies {
                 return strings.DialogList_Replies
             }
+            // RealGram: Telegram's service notifications chat carries the app's name.
+            if user.id.isTelegramNotifications {
+                return "RealGram"
+            }
             if let firstName = user.firstName, !firstName.isEmpty {
                 if let lastName = user.lastName, !lastName.isEmpty {
                     switch displayOrder {

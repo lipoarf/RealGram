@@ -178,6 +178,7 @@ enum PeerInfoSettingsSection {
     case notificationsAndSounds
     case privacyAndSecurity
     case realGram
+    case realGramAssistant
     case passwordSetup
     case dataAndStorage
     case appearance

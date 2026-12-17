@@ -3921,6 +3921,11 @@ final class ProfileScreenComponent: Component {
 
         /// The other buttons dim while the menu is open, as today's header does.
         private func presentButtonMenu(_ entries: [ProfileMenuEntry], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
+            var entries = entries
+            // RealGram: the AI, the chat's deleted messages and its ID at the end of More.
+            if case .more = kind, let component = self.component {
+                entries.append(contentsOf: profileRealGramMenuEntries(context: component.context, peerId: component.peerId))
+            }
             self.buttonsView.setHighlighted(kind)
             controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
                 self?.buttonsView.setHighlighted(nil)

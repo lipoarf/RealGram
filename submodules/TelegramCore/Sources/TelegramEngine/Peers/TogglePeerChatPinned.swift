@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import RealGramCore
 
 public enum TogglePeerChatPinnedLocation {
     case group(PeerGroupId)
@@ -22,6 +23,16 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
         switch location {
         case let .group(groupId):
             var itemIds = transaction.getPinnedItemIds(groupId: groupId)
+            // RealGram: a chat pinned on this device only is unpinned here alone; the server never knew it.
+            let realGramLocal = realGramLocalPinnedItemIds(accountPeerId: accountPeerId, groupId: groupId)
+            if case let .peer(peerId) = itemId, realGramLocal.contains(itemId) {
+                RealGramLocalPins.shared.remove(accountPeerId: accountPeerId.toInt64(), groupId: groupId.rawValue, peerId: peerId.toInt64())
+                if let index = itemIds.firstIndex(of: itemId) {
+                    itemIds.remove(at: index)
+                }
+                transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+                return .done
+            }
             if itemIds.firstIndex(of: itemId) == nil {
                 switch itemId {
                 case let .peer(peerId):
@@ -31,6 +42,9 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                 }
             }
             let sameKind = itemIds.filter { item in
+                if realGramLocal.contains(item) {
+                    return false
+                }
                 switch itemId {
                     case let .peer(lhsPeerId):
                         if case let .peer(rhsPeerId) = item {
@@ -58,6 +72,13 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
             
             let count = sameKind.count + additionalCount
             if count > limitCount, itemIds.firstIndex(of: itemId) == nil {
+                // RealGram: past the server's limit the chat is pinned on this device.
+                if RealGramSettings.shared.values.unlimitedPins, case let .peer(peerId) = itemId {
+                    RealGramLocalPins.shared.add(accountPeerId: accountPeerId.toInt64(), groupId: groupId.rawValue, peerId: peerId.toInt64())
+                    itemIds.append(itemId)
+                    transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+                    return .done
+                }
                 return .limitExceeded(count: sameKind.count, limit: limitCount)
             } else {
                 if let index = itemIds.firstIndex(of: itemId) {

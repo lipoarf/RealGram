@@ -16,6 +16,7 @@ import WalletContext
 import WalletSendScreen
 import PeerInfoData
 import RealGramUI
+import RealGramCore
 
 extension PeerInfoScreenNode {
     func performButtonAction(key: PeerInfoHeaderButtonKey, buttonNode: PeerInfoHeaderButtonNode?, gesture: ContextGesture?) {
@@ -480,8 +481,31 @@ extension PeerInfoScreenNode {
                     })))
                 }
                 
-                // RealGram: the chat's kept deleted messages, and its ID.
+                // RealGram: the AI about this chat, its auto-reply, the chat's kept deleted messages, and its ID.
                 let realGramStrings = RealGramStrings.s(presentationData)
+                items.append(.action(ContextMenuActionItem(text: RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant"), icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Bots"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, f in
+                    f(.dismissWithoutContent)
+                    guard let self else {
+                        return
+                    }
+                    self.controller?.push(realGramAssistantController(context: self.context, focusPeerId: self.peerId))
+                })))
+                if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser && strongSelf.peerId != strongSelf.context.account.peerId {
+                    let realGramAutoReplyOn = RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64(), peerId: strongSelf.peerId.toInt64())
+                    items.append(.action(ContextMenuActionItem(text: realGramAutoReplyOn ? RealGramStrings.t(presentationData, "Выключить ИИ-автоответ", "Turn AI Auto-Reply Off") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply"), icon: { theme in
+                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self else {
+                            return
+                        }
+                        RealGramAISettings.shared.setAutoReply(accountPeerId: self.context.account.peerId.toInt64(), peerId: self.peerId.toInt64(), enabled: !realGramAutoReplyOn)
+                        let text = realGramAutoReplyOn ? RealGramStrings.t(presentationData, "ИИ-автоответ выключен.", "AI auto-reply is off.") : RealGramStrings.t(presentationData, "ИИ будет отвечать в этом чате сам.", "The AI will answer in this chat by itself.")
+                        self.controller?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+                    })))
+                }
                 if strongSelf.peerId.namespace != Namespaces.Peer.SecretChat {
                     items.append(.action(ContextMenuActionItem(text: realGramStrings.deletedMessages, icon: { theme in
                         generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.primaryColor)
@@ -500,16 +524,7 @@ extension PeerInfoScreenNode {
                     guard let self else {
                         return
                     }
-                    let rawId = self.peerId.id._internalGetInt64Value()
-                    let idText: String
-                    if self.peerId.namespace == Namespaces.Peer.CloudChannel {
-                        idText = "-100\(rawId)"
-                    } else if self.peerId.namespace == Namespaces.Peer.CloudGroup {
-                        idText = "-\(rawId)"
-                    } else {
-                        idText = "\(rawId)"
-                    }
-                    UIPasteboard.general.string = idText
+                    UIPasteboard.general.string = realGramPeerIdText(self.peerId)
                     self.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: realGramStrings.peerIdCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
                 })))
                 

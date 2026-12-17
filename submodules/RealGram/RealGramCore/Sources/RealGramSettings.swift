@@ -22,6 +22,18 @@ public struct RealGramSettingsValues: Equatable {
     /// posts a notification for each new message itself. A re-signed build gets no push from Telegram's servers.
     public var backgroundNotifications: Bool
 
+    /// Self-destructing and view-once media stay: they open like any other media, as many times as wanted, and the
+    /// sender is not told they were opened.
+    public var keepSelfDestructingMedia: Bool
+    /// No sponsored messages in channels.
+    public var hideSponsoredMessages: Bool
+    /// Chats pinned past the server's limit stay pinned on this device.
+    public var unlimitedPins: Bool
+    /// Profiles open on the new profile screen (Profile v2).
+    public var profileV2Style: Bool
+    /// The Settings tab in the new profile style (Settings v2), from the next launch.
+    public var settingsV2Style: Bool
+
     public static let defaults = RealGramSettingsValues(
         saveDeletedMessages: true,
         saveDeletedMedia: true,
@@ -34,7 +46,12 @@ public struct RealGramSettingsValues: Equatable {
         ghostHidesTyping: true,
         ghostHidesStoryViews: true,
         bypassCopyProtection: true,
-        backgroundNotifications: true
+        backgroundNotifications: true,
+        keepSelfDestructingMedia: true,
+        hideSponsoredMessages: true,
+        unlimitedPins: true,
+        profileV2Style: true,
+        settingsV2Style: true
     )
 
     /// No "read" receipts, no "listened" marks for voice and video messages.
@@ -96,6 +113,11 @@ public final class RealGramSettings: @unchecked Sendable {
         static let ghostHidesStoryViews = "realgram.ghost.storyViews"
         static let bypassCopyProtection = "realgram.bypassCopyProtection"
         static let backgroundNotifications = "realgram.backgroundNotifications"
+        static let keepSelfDestructingMedia = "realgram.keepSelfDestructingMedia"
+        static let hideSponsoredMessages = "realgram.hideSponsoredMessages"
+        static let unlimitedPins = "realgram.unlimitedPins"
+        static let profileV2Style = "realgram.style.profileV2"
+        static let settingsV2Style = "realgram.style.settingsV2"
 
         /// Before the one switch each part was a switch of its own; read once, to carry them over.
         static let legacyGhostNoReadReceipts = "realgram.ghostNoReadReceipts"
@@ -205,7 +227,12 @@ public final class RealGramSettings: @unchecked Sendable {
             ghostHidesTyping: ghostHidesTyping,
             ghostHidesStoryViews: value(Key.ghostHidesStoryViews, d.ghostHidesStoryViews),
             bypassCopyProtection: value(Key.bypassCopyProtection, d.bypassCopyProtection),
-            backgroundNotifications: value(Key.backgroundNotifications, d.backgroundNotifications)
+            backgroundNotifications: value(Key.backgroundNotifications, d.backgroundNotifications),
+            keepSelfDestructingMedia: value(Key.keepSelfDestructingMedia, d.keepSelfDestructingMedia),
+            hideSponsoredMessages: value(Key.hideSponsoredMessages, d.hideSponsoredMessages),
+            unlimitedPins: value(Key.unlimitedPins, d.unlimitedPins),
+            profileV2Style: value(Key.profileV2Style, d.profileV2Style),
+            settingsV2Style: value(Key.settingsV2Style, d.settingsV2Style)
         )
     }
 
@@ -222,5 +249,10 @@ public final class RealGramSettings: @unchecked Sendable {
         defaults.set(values.ghostHidesStoryViews, forKey: Key.ghostHidesStoryViews)
         defaults.set(values.bypassCopyProtection, forKey: Key.bypassCopyProtection)
         defaults.set(values.backgroundNotifications, forKey: Key.backgroundNotifications)
+        defaults.set(values.keepSelfDestructingMedia, forKey: Key.keepSelfDestructingMedia)
+        defaults.set(values.hideSponsoredMessages, forKey: Key.hideSponsoredMessages)
+        defaults.set(values.unlimitedPins, forKey: Key.unlimitedPins)
+        defaults.set(values.profileV2Style, forKey: Key.profileV2Style)
+        defaults.set(values.settingsV2Style, forKey: Key.settingsV2Style)
     }
 }

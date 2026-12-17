@@ -50,6 +50,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.realGram]!.append(PeerInfoScreenDisclosureItem(id: 0, text: realGramStrings.title, icon: realGramSettingsIcon, action: {
         interaction.openSettings(.realGram)
     }))
+    items[.realGram]!.append(PeerInfoScreenDisclosureItem(id: 2, text: RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant"), icon: realGramAISettingsIcon, action: {
+        interaction.openSettings(.realGramAssistant)
+    }))
     items[.realGram]!.append(PeerInfoScreenSwitchItem(id: 1, text: realGramStrings.ghostMode, value: RealGramSettings.shared.values.ghostEnabled, icon: realGramGhostSettingsIcon, toggled: { value in
         RealGramSettings.shared.update { $0.ghostEnabled = value }
     }))

@@ -330,6 +330,13 @@ final class AuthorizedApplicationContext {
                 return
             }
             
+            // RealGram: the AI answers by itself in the chats its auto-reply is on for.
+            if let strongSelf = self {
+                RealGramAIAutoReply.shared.handle(context: strongSelf.context, messages: messageList.flatMap { item in
+                    return item.0.map { EngineMessage($0) }
+                })
+            }
+
             // RealGram: in the background there is no push to a re-signed build; RealGram posts the notifications.
             if UIApplication.shared.applicationState != .active {
                 if let strongSelf = self {

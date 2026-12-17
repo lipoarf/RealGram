@@ -101,6 +101,8 @@ func profileMenuItemAppearance(_ item: ProfileMenuItem, strings: PresentationStr
         return ProfileMenuItemAppearance(text: strings.UserInfo_BotHelp, icon: contextIcon("Help"))
     case .deleteAgentProvider:
         return ProfileMenuItemAppearance(text: strings.Common_Delete, icon: contextIcon("Delete", destructive: true))
+    case let .realGram(title, icon):
+        return ProfileMenuItemAppearance(text: title, icon: contextIcon(icon))
     case .startSecretChat:
         return ProfileMenuItemAppearance(text: strings.UserInfo_StartSecretChat, icon: contextIcon("Lock"))
     case .shareContact:

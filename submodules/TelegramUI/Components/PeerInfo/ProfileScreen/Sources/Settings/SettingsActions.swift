@@ -354,7 +354,8 @@ extension SettingsScreen {
             let current = SettingsAccountKind(isPremium: accountAndPeer?.1.isPremium == true, isTest: context.account.testingEnvironment)
             let others = accountsAndPeers.map { SettingsAccountKind(isPremium: $0.1.isPremium, isTest: $0.0.account.testingEnvironment) }
             let limit = settingsAddAccountLimit(current: current, others: others)
-            if limit.reached {
+            // RealGram: no limit on accounts (Telegram's 3, or 4 with Premium, does not apply).
+            if limit.reached && limit.count >= 1000 {
                 var replaceImpl: ((ViewController) -> Void)?
                 let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(limit.count), action: {
                     let controller = PremiumIntroScreen(context: context, source: .accounts)

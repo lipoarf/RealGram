@@ -1,6 +1,8 @@
 /// What a menu item is: the screen maps each kind to today's title and icon (report I §2–§4).
 public enum ProfileMenuItemKind: Equatable {
     case back
+    /// RealGram's items (its title and a context menu icon's name, `Chat/Context Menu/<icon>`).
+    case realGram(title: String, icon: String)
     case muteFor
     case muteForInterval(Int32)
     case muteForCustom

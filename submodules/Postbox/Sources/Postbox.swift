@@ -3782,7 +3782,12 @@ final class PostboxImpl {
         return itemIds.sorted(by: { $0.1 < $1.1 }).map({ $0.0 })
     }
     
+    /// RealGram: rewrites every write of a chat list's pinned items (TelegramCore keeps chats pinned on this device
+    /// only in the list, whatever the server's list says).
+    var realGramPinnedItemIdsAdjuster: ((PeerGroupId, [PinnedItemId]) -> [PinnedItemId])?
+
     fileprivate func setPinnedItemIds(groupId: PeerGroupId, itemIds: [PinnedItemId]) {
+        let itemIds = self.realGramPinnedItemIdsAdjuster?(groupId, itemIds) ?? itemIds
         self.chatListTable.setPinnedItemIds(groupId: groupId, itemIds: itemIds, updatedChatListInclusions: &self.currentUpdatedChatListInclusions, messageHistoryTable: self.messageHistoryTable, peerChatInterfaceStateTable: self.peerChatInterfaceStateTable)
     }
     
@@ -5634,6 +5639,13 @@ public class Postbox {
             )
             return impl
         })
+    }
+
+    /// RealGram: see `PostboxImpl.realGramPinnedItemIdsAdjuster`.
+    public func setRealGramPinnedItemIdsAdjuster(_ adjuster: @escaping (PeerGroupId, [PinnedItemId]) -> [PinnedItemId]) {
+        self.impl.with { impl in
+            impl.realGramPinnedItemIdsAdjuster = adjuster
+        }
     }
 
     public func keychainEntryForKey(_ key: String) -> Data? {

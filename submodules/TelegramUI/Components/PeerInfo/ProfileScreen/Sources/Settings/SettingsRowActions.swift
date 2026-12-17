@@ -11,12 +11,27 @@ import SettingsUI
 import WebUI
 import AttachmentUI
 import UndoUI
+import RealGramCore
+import RealGramUI
 
 /// The Settings rows' own actions beside the destinations (`openSettings`): the other accounts (switch, menu, log out),
 /// a suggestion's dismissal, the bot apps. Today's `PeerInfoSettingsTabActions.swift` and `PeerInfoScreen.openBotApp`.
 extension SettingsScreen {
     func performRowAction(_ action: SettingsRowAction) {
         switch action {
+        case let .realGram(row):
+            switch row {
+            case .settings:
+                self.push(realGramSettingsController(context: self.context))
+            case .assistant:
+                self.push(realGramAssistantController(context: self.context, focusPeerId: nil))
+            case .ghost:
+                RealGramSettings.shared.update { $0.ghostEnabled = !$0.ghostEnabled }
+                self.pageView?.state?.updated(transition: .immediate)
+                let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+                let isOn = RealGramSettings.shared.values.ghostEnabled
+                self.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: isOn ? RealGramStrings.t(presentationData, "Режим призрака включён", "Ghost mode is on") : RealGramStrings.t(presentationData, "Режим призрака выключен", "Ghost mode is off"), timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+            }
         case let .open(destination):
             self.openSettings(destination)
         case let .switchAccount(id):

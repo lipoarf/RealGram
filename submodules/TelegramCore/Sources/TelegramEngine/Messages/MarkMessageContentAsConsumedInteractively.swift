@@ -7,6 +7,11 @@ import SwiftSignalKit
 func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
+            // RealGram: self-destructing and view-once media stay. No timer starts here and the sender is told nothing,
+            // so the media opens again as often as wanted.
+            if RealGramSettings.shared.values.keepSelfDestructingMedia && message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }) {
+                return
+            }
             var updateMessage = false
             var updatedAttributes = message.attributes
             

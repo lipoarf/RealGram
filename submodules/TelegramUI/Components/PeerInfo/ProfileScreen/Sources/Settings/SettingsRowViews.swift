@@ -14,9 +14,20 @@ import SettingsModel
 import WalletContext
 import NewsFeedSupport
 import DeviceAccess
+import RealGramCore
+import RealGramIcons
+import RealGramUI
 
 /// What a Settings row's tap does (today's `PeerInfoInteraction` calls from `PeerInfoSettingsItems.swift`).
+/// RealGram's rows at the top of Settings.
+enum RealGramSettingsRow {
+    case settings
+    case assistant
+    case ghost
+}
+
 enum SettingsRowAction {
+    case realGram(RealGramSettingsRow)
     case open(SettingsDestination)
     case switchAccount(AccountRecordId)
     case dismissSuggestion(ServerProvidedSuggestion)
@@ -78,6 +89,19 @@ enum SettingsRowBuilder {
         }
         let accountsAndPeers = data.globalSettings?.accountsAndPeers ?? []
         let bots = data.globalSettings?.bots ?? []
+
+        // RealGram: its settings, the AI assistant and the ghost switch, first of all.
+        do {
+            let isGhost = RealGramSettings.shared.values.ghostEnabled
+            var realGramRows: [ProfileInfoCardView.Row] = []
+            actions["realgram.settings"] = .realGram(.settings)
+            realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.settings", icon: realGramSettingsIcon, title: "RealGram", value: .none, rowsContext: c, contents: &contents))
+            actions["realgram.assistant"] = .realGram(.assistant)
+            realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.assistant", icon: RealGramIcons.aiSettingsIcon, title: RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant"), value: .none, rowsContext: c, contents: &contents))
+            actions["realgram.ghost"] = .realGram(.ghost)
+            realGramRows.append(ProfileScreenComponent.disclosureRow(id: "realgram.ghost", icon: realGramGhostSettingsIcon, title: RealGramStrings.s(presentationData).ghostMode, value: .text(isGhost ? RealGramStrings.t(presentationData, "Вкл", "On") : RealGramStrings.t(presentationData, "Выкл", "Off")), hasArrow: false, rowsContext: c, contents: &contents))
+            sections.append(ProfileSectionStackView.Section(id: "settings.realgram", header: nil, rows: realGramRows, footer: nil))
+        }
 
         for (section, rows) in model {
             var cardRows: [ProfileInfoCardView.Row] = []

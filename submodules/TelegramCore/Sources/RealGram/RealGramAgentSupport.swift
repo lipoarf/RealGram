@@ -1,0 +1,88 @@
+import Foundation
+import Postbox
+import SwiftSignalKit
+import RealGramCore
+
+/// RealGram: the chats pinned on this device only (`RealGramLocalPins`), while unlimited pins are on.
+func realGramLocalPinnedItemIds(accountPeerId: PeerId, groupId: PeerGroupId) -> Set<PinnedItemId> {
+    guard RealGramSettings.shared.values.unlimitedPins else {
+        return Set()
+    }
+    return Set(RealGramLocalPins.shared.peerIds(accountPeerId: accountPeerId.toInt64(), groupId: groupId.rawValue).map { PinnedItemId.peer(PeerId($0)) })
+}
+
+/// RealGram: every write of a chat list's pinned items keeps the chats pinned on this device only, after the server's.
+func realGramPinnedItemIds(accountPeerId: PeerId, groupId: PeerGroupId, itemIds: [PinnedItemId]) -> [PinnedItemId] {
+    guard RealGramSettings.shared.values.unlimitedPins else {
+        return itemIds
+    }
+    let local = RealGramLocalPins.shared.peerIds(accountPeerId: accountPeerId.toInt64(), groupId: groupId.rawValue)
+    if local.isEmpty {
+        return itemIds
+    }
+    var result = itemIds
+    for peerId in local {
+        let item = PinnedItemId.peer(PeerId(peerId))
+        if !result.contains(item) {
+            result.append(item)
+        }
+    }
+    return result
+}
+
+/// RealGram's AI: a chat as the assistant lists it.
+public struct RealGramChatSummary {
+    public let peer: EnginePeer
+    public let lastMessage: EngineMessage?
+    public let unreadCount: Int
+    public let isMuted: Bool
+}
+
+public extension TelegramEngine.Messages {
+    /// RealGram: a chat's last `limit` messages, oldest first. Missing ones are fetched from the server; after 15 s
+    /// whatever is stored is given.
+    func realGramRecentMessages(peerId: EnginePeer.Id, limit: Int) -> Signal<[EngineMessage], NoError> {
+        let account = self.account
+        let stored: Signal<[EngineMessage], NoError> = account.postbox.transaction { transaction -> [EngineMessage] in
+            var result: [Message] = []
+            transaction.scanTopMessages(peerId: peerId, namespace: Namespaces.Message.Cloud, limit: limit, { message in
+                result.append(message)
+                return true
+            })
+            result.sort(by: { $0.index < $1.index })
+            return result.map { EngineMessage($0) }
+        }
+        guard let viewTracker = account.viewTracker else {
+            return stored
+        }
+        let loaded: Signal<[EngineMessage], NoError> = viewTracker.aroundMessageHistoryViewForLocation(.peer(peerId: peerId, threadId: nil), index: .upperBound, anchorIndex: .upperBound, count: limit, fixedCombinedReadStates: nil)
+        |> filter { view in
+            return !view.0.isLoading
+        }
+        |> take(1)
+        |> map { view -> [EngineMessage] in
+            return view.0.entries.map { EngineMessage($0.message) }
+        }
+        return loaded
+        |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
+    }
+
+    /// RealGram: the main chat list's first `limit` chats, as the assistant lists them.
+    func realGramRecentChats(limit: Int) -> Signal<[RealGramChatSummary], NoError> {
+        return self.chatList(group: .root, count: limit)
+        |> filter { list in
+            return !list.isLoading || !list.items.isEmpty
+        }
+        |> take(1)
+        |> map { list -> [RealGramChatSummary] in
+            var result: [RealGramChatSummary] = []
+            for item in list.items.reversed() {
+                guard let peer = item.renderedPeer.peer else {
+                    continue
+                }
+                result.append(RealGramChatSummary(peer: peer, lastMessage: item.messages.last, unreadCount: Int(item.readCounters?.count ?? 0), isMuted: item.isMuted))
+            }
+            return result
+        }
+    }
+}

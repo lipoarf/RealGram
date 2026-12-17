@@ -13,7 +13,12 @@ TGLocalization *legacyEffectiveLocalization() {
 }
 
 NSString *TGLocalized(NSString *s) {
-    return [legacyEffectiveLocalization() get:s];
+    NSString *result = [legacyEffectiveLocalization() get:s];
+    // RealGram: the app's name in the legacy screens' texts too (not in a username or an address).
+    if (result != nil && [result rangeOfString:@"Telegram"].location != NSNotFound && ![s hasSuffix:@"Username"] && [s rangeOfString:@"URL"].location == NSNotFound && [s rangeOfString:@"Url"].location == NSNotFound) {
+        result = [result stringByReplacingOccurrencesOfString:@"Telegram" withString:@"RealGram"];
+    }
+    return result;
 }
 
 bool TGObjectCompare(id obj1, id obj2) {

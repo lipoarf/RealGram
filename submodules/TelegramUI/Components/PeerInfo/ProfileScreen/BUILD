@@ -57,6 +57,9 @@ swift_library(
     deps = [
         "//submodules/AccountContext",
         "//submodules/AccountUtils",
+        "//submodules/RealGram/RealGramCore:RealGramCore",
+        "//submodules/RealGram/RealGramUI:RealGramUI",
+        "//submodules/RealGram/RealGramIcons:RealGramIcons",
         "//submodules/CallListUI",
         "//submodules/ContactListUI",
         "//submodules/PassportUI",

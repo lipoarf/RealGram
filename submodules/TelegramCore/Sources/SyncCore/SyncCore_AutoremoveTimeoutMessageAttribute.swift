@@ -1,5 +1,6 @@
 import Foundation
 import Postbox
+import RealGramCore
 
 public let viewOnceTimeout: Int32 = 0x7fffffff
 
@@ -185,6 +186,10 @@ public extension Message {
     
     var containsSecretMedia: Bool {
         if !self.hasMediaViewTimer {
+            return false
+        }
+        // RealGram: received self-destructing media shows and opens as ordinary media (saving and forwarding included).
+        if self.flags.contains(.Incoming) && RealGramSettings.shared.values.keepSelfDestructingMedia {
             return false
         }
         

@@ -37,8 +37,17 @@ public struct RealGramStringsTable {
 
 public enum RealGramStrings {
     public static func s(_ presentationData: PresentationData) -> RealGramStringsTable {
+        return RealGramStrings.isRussian(presentationData) ? russian : english
+    }
+
+    public static func isRussian(_ presentationData: PresentationData) -> Bool {
         let code = presentationData.strings.baseLanguageCode
-        return code == "ru" || code.hasPrefix("ru-") ? russian : english
+        return code == "ru" || code.hasPrefix("ru-")
+    }
+
+    /// A text of RealGram's newer screens: Russian or English, as `s(_:)` picks.
+    public static func t(_ presentationData: PresentationData, _ russian: String, _ english: String) -> String {
+        return RealGramStrings.isRussian(presentationData) ? russian : english
     }
 
     private static let russian = RealGramStringsTable(

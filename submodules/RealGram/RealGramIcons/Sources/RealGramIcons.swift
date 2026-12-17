@@ -66,6 +66,52 @@ public enum RealGramIcons {
         }
     }
 
+    /// A Settings row icon with an SF Symbol glyph in white.
+    public static func symbolSettingsIcon(_ name: String, colors: [UIColor], pointSize: CGFloat = 16.0) -> UIImage {
+        return RealGramIcons.settingsIcon(colors: colors, drawGlyph: { bounds in
+            let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            guard let symbol = UIImage(systemName: name, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) else {
+                return
+            }
+            let size = symbol.size
+            symbol.draw(in: CGRect(x: (bounds.width - size.width) / 2.0, y: (bounds.height - size.height) / 2.0, width: size.width, height: size.height))
+        })
+    }
+
+    /// RealGram's colours for its rows.
+    public static let violet: [UIColor] = [UIColor(red: 0.61, green: 0.36, blue: 1.0, alpha: 1.0), UIColor(red: 0.35, green: 0.19, blue: 0.82, alpha: 1.0)]
+    public static let aiColors: [UIColor] = [UIColor(red: 0.36, green: 0.55, blue: 1.0, alpha: 1.0), UIColor(red: 0.58, green: 0.27, blue: 0.95, alpha: 1.0)]
+
+    /// The AI assistant.
+    public static let aiSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("sparkles", colors: RealGramIcons.aiColors)
+    public static let deletedSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("trash.fill", colors: [UIColor(red: 1.0, green: 0.42, blue: 0.38, alpha: 1.0), UIColor(red: 0.89, green: 0.2, blue: 0.22, alpha: 1.0)], pointSize: 15.0)
+    public static let mediaSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("flame.fill", colors: [UIColor(red: 1.0, green: 0.62, blue: 0.24, alpha: 1.0), UIColor(red: 0.96, green: 0.38, blue: 0.12, alpha: 1.0)], pointSize: 15.0)
+    public static let pinSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("pin.fill", colors: [UIColor(red: 0.2, green: 0.78, blue: 0.55, alpha: 1.0), UIColor(red: 0.1, green: 0.6, blue: 0.4, alpha: 1.0)], pointSize: 15.0)
+    public static let adsSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("nosign", colors: [UIColor(red: 0.98, green: 0.36, blue: 0.56, alpha: 1.0), UIColor(red: 0.85, green: 0.16, blue: 0.4, alpha: 1.0)], pointSize: 15.0)
+    public static let designSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("paintbrush.fill", colors: [UIColor(red: 0.2, green: 0.72, blue: 0.98, alpha: 1.0), UIColor(red: 0.12, green: 0.48, blue: 0.9, alpha: 1.0)], pointSize: 15.0)
+    public static let bellSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("bell.badge.fill", colors: [UIColor(red: 1.0, green: 0.36, blue: 0.36, alpha: 1.0), UIColor(red: 0.9, green: 0.22, blue: 0.3, alpha: 1.0)], pointSize: 15.0)
+    public static let shieldSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("lock.open.fill", colors: [UIColor(red: 0.3, green: 0.78, blue: 0.9, alpha: 1.0), UIColor(red: 0.15, green: 0.55, blue: 0.75, alpha: 1.0)], pointSize: 15.0)
+
+    /// The assistant's big round emblem: sparkles on RealGram's AI gradient.
+    public static func aiEmblem(size: CGFloat) -> UIImage {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        return renderer.image { rendererContext in
+            let context = rendererContext.cgContext
+            let bounds = CGRect(origin: CGPoint(), size: CGSize(width: size, height: size))
+            UIBezierPath(ovalIn: bounds).addClip()
+            var locations: [CGFloat] = [0.0, 1.0]
+            let cgColors = RealGramIcons.aiColors.map { $0.cgColor } as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: cgColors, locations: &locations) {
+                context.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: size, y: size), options: [])
+            }
+            let configuration = UIImage.SymbolConfiguration(pointSize: size * 0.42, weight: .semibold)
+            if let symbol = UIImage(systemName: "sparkles", withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                let symbolSize = symbol.size
+                symbol.draw(in: CGRect(x: (size - symbolSize.width) / 2.0, y: (size - symbolSize.height) / 2.0, width: symbolSize.width, height: symbolSize.height))
+            }
+        }
+    }
+
     /// Settings ▸ Ghost mode.
     public static let ghostSettingsIcon: UIImage = RealGramIcons.settingsIcon(colors: [UIColor(red: 0.45, green: 0.47, blue: 0.53, alpha: 1.0), UIColor(red: 0.27, green: 0.29, blue: 0.34, alpha: 1.0)], drawGlyph: { bounds in
         let glyph = CGRect(x: bounds.midX - 8.0, y: bounds.midY - 9.5, width: 16.0, height: 19.0)

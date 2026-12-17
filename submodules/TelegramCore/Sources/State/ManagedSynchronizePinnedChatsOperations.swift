@@ -304,11 +304,14 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 // A private chat or basic group without an anchor takes its dialog's top (R1).
                 setFirstHistoryAnchorsFromDialogTops(transaction: transaction, tops: dialogTopMessages)
                 
-                if remoteItemIds == resultingItemIds {
+                // RealGram: chats pinned on this device only never go to the server.
+                let realGramLocal = realGramLocalPinnedItemIds(accountPeerId: accountPeerId, groupId: groupId)
+                let serverItemIds = resultingItemIds.filter { !realGramLocal.contains($0) }
+                if remoteItemIds == serverItemIds {
                     return .complete()
                 } else {
                     var inputDialogPeers: [Api.InputDialogPeer] = []
-                    for itemId in resultingItemIds {
+                    for itemId in serverItemIds {
                         switch itemId {
                             case let .peer(peerId):
                                 if let peer = transaction.getPeer(peerId), let inputDialogPeer = apiInputDialogPeer(peer) {
@@ -326,7 +329,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                             // The server holds this list now: a read of its pinned chats sent before is older (owner,
                             // 2026-11-05: "Epoch guard, both (Recommended)"; `setServerPinnedItemIds(since:)`).
                             if case .boolTrue = result {
-                                transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: resultingItemIds)
+                                transaction.notePinnedItemsServerWrite(groupId: groupId, itemIds: serverItemIds)
                             }
                         }
                     }

@@ -240,6 +240,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         actionRouter.register(ProfileTopicHandler(environment: actionEnvironment))
         actionRouter.register(ProfileChannelHandler(environment: actionEnvironment))
         actionRouter.register(ProfileMyProfileHandler(environment: actionEnvironment))
+        actionRouter.register(ProfileRealGramHandler(environment: actionEnvironment))
         let editHandler = ProfileEditHandler()
         actionRouter.register(editHandler)
         self.editHandler = editHandler

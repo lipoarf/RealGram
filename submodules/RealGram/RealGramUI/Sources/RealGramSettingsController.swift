@@ -12,23 +12,35 @@ import RealGramIcons
 
 private final class RealGramSettingsControllerArguments {
     let update: ((inout RealGramSettingsValues) -> Void) -> Void
+    let openAssistant: () -> Void
+    let openAISettings: () -> Void
 
-    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void) {
+    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void) {
         self.update = update
+        self.openAssistant = openAssistant
+        self.openAISettings = openAISettings
     }
 }
 
 private enum RealGramSettingsSection: Int32 {
+    case ai
     case ghost
     case ghostParts
     case messages
     case notice
+    case chats
     case background
     case protection
+    case design
     case credit
 }
 
 private enum RealGramSettingsEntry: ItemListNodeEntry {
+    case aiHeader(String)
+    case aiAssistant(String)
+    case aiSettings(String, String)
+    case aiFooter(String)
+
     case ghostHeader(String)
     case ghostMode(String, Bool)
 
@@ -43,11 +55,18 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     case saveDeletedMessages(String, Bool)
     case saveDeletedMedia(String, Bool, enabled: Bool)
     case saveEditHistory(String, Bool)
+    case keepSelfDestructing(String, Bool)
+    case messagesFooter(String)
 
     case noticeHeader(String)
     case sendNoticePrivate(String, Bool)
     case sendNoticeGroups(String, Bool)
     case noticeFooter(String)
+
+    case chatsHeader(String)
+    case unlimitedPins(String, Bool)
+    case hideSponsored(String, Bool)
+    case chatsFooter(String)
 
     case backgroundHeader(String)
     case backgroundNotifications(String, Bool)
@@ -57,16 +76,27 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     case bypassCopyProtection(String, Bool)
     case protectionFooter(String)
 
+    case designHeader(String)
+    case profileV2(String, Bool)
+    case settingsV2(String, Bool)
+    case designFooter(String)
+
     case credit(String)
 
     var section: ItemListSectionId {
         switch self {
+        case .aiHeader, .aiAssistant, .aiSettings, .aiFooter:
+            return RealGramSettingsSection.ai.rawValue
         case .ghostHeader, .ghostMode:
             return RealGramSettingsSection.ghost.rawValue
         case .ghostPartsHeader, .ghostNoReadReceipts, .ghostNoOnline, .ghostNoTyping, .ghostNoStoryViews, .ghostFooter:
             return RealGramSettingsSection.ghostParts.rawValue
-        case .messagesHeader, .saveDeletedMessages, .saveDeletedMedia, .saveEditHistory:
+        case .messagesHeader, .saveDeletedMessages, .saveDeletedMedia, .saveEditHistory, .keepSelfDestructing, .messagesFooter:
             return RealGramSettingsSection.messages.rawValue
+        case .chatsHeader, .unlimitedPins, .hideSponsored, .chatsFooter:
+            return RealGramSettingsSection.chats.rawValue
+        case .designHeader, .profileV2, .settingsV2, .designFooter:
+            return RealGramSettingsSection.design.rawValue
         case .noticeHeader, .sendNoticePrivate, .sendNoticeGroups, .noticeFooter:
             return RealGramSettingsSection.notice.rawValue
         case .backgroundHeader, .backgroundNotifications, .backgroundFooter:
@@ -80,6 +110,14 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .aiHeader:
+            return -10
+        case .aiAssistant:
+            return -9
+        case .aiSettings:
+            return -8
+        case .aiFooter:
+            return -7
         case .ghostHeader:
             return 0
         case .ghostMode:
@@ -104,6 +142,18 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return 22
         case .saveEditHistory:
             return 23
+        case .keepSelfDestructing:
+            return 24
+        case .messagesFooter:
+            return 25
+        case .chatsHeader:
+            return 26
+        case .unlimitedPins:
+            return 27
+        case .hideSponsored:
+            return 28
+        case .chatsFooter:
+            return 29
         case .noticeHeader:
             return 30
         case .sendNoticePrivate:
@@ -124,6 +174,14 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return 41
         case .protectionFooter:
             return 42
+        case .designHeader:
+            return 45
+        case .profileV2:
+            return 46
+        case .settingsV2:
+            return 47
+        case .designFooter:
+            return 48
         case .credit:
             return 50
         }
@@ -136,12 +194,40 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramSettingsControllerArguments
         switch self {
-        case let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .backgroundHeader(text), let .protectionHeader(text):
+        case let .aiHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .ghostFooter(text), let .noticeFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .credit(text):
+        case let .aiFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .credit(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .aiAssistant(title):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.aiSettingsIcon, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.openAssistant()
+            })
+        case let .aiSettings(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.designSettingsIcon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.openAISettings()
+            })
+        case let .keepSelfDestructing(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.mediaSettingsIcon) { value in
+                arguments.update { $0.keepSelfDestructingMedia = value }
+            }
+        case let .unlimitedPins(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.pinSettingsIcon) { value in
+                arguments.update { $0.unlimitedPins = value }
+            }
+        case let .hideSponsored(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.adsSettingsIcon) { value in
+                arguments.update { $0.hideSponsoredMessages = value }
+            }
+        case let .profileV2(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.designSettingsIcon) { value in
+                arguments.update { $0.profileV2Style = value }
+            }
+        case let .settingsV2(title, value):
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.designSettingsIcon) { value in
+                arguments.update { $0.settingsV2Style = value }
+            }
         case let .ghostMode(title, value):
-            return self.switchItem(presentationData, title, value, enabled: true) { value in
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.ghostSettingsIcon) { value in
                 arguments.update { $0.ghostEnabled = value }
             }
         case let .ghostNoReadReceipts(title, value, enabled):
@@ -161,7 +247,7 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
                 arguments.update { $0.ghostHidesStoryViews = value }
             }
         case let .saveDeletedMessages(title, value):
-            return self.switchItem(presentationData, title, value, enabled: true) { value in
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.deletedSettingsIcon) { value in
                 arguments.update { $0.saveDeletedMessages = value }
             }
         case let .saveDeletedMedia(title, value, enabled):
@@ -181,23 +267,31 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
                 arguments.update { $0.sendDeletionNoticeInGroups = value }
             }
         case let .backgroundNotifications(title, value):
-            return self.switchItem(presentationData, title, value, enabled: true) { value in
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.bellSettingsIcon) { value in
                 arguments.update { $0.backgroundNotifications = value }
             }
         case let .bypassCopyProtection(title, value):
-            return self.switchItem(presentationData, title, value, enabled: true) { value in
+            return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.shieldSettingsIcon) { value in
                 arguments.update { $0.bypassCopyProtection = value }
             }
         }
     }
 
-    private func switchItem(_ presentationData: ItemListPresentationData, _ title: String, _ value: Bool, enabled: Bool, _ updated: @escaping (Bool) -> Void) -> ListViewItem {
-        return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, enabled: enabled, sectionId: self.section, style: .blocks, updated: updated)
+    private func switchItem(_ presentationData: ItemListPresentationData, _ title: String, _ value: Bool, enabled: Bool, icon: UIImage? = nil, _ updated: @escaping (Bool) -> Void) -> ListViewItem {
+        return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, icon: icon, title: title, value: value, enabled: enabled, sectionId: self.section, style: .blocks, updated: updated)
     }
 }
 
-private func realGramSettingsEntries(strings: RealGramStringsTable, values: RealGramSettingsValues) -> [RealGramSettingsEntry] {
+private func realGramSettingsEntries(presentationData: PresentationData, strings: RealGramStringsTable, values: RealGramSettingsValues, aiConfig: RealGramAIConfig) -> [RealGramSettingsEntry] {
     var entries: [RealGramSettingsEntry] = []
+    let t: (String, String) -> String = { russian, english in
+        return RealGramStrings.t(presentationData, russian, english)
+    }
+
+    entries.append(.aiHeader(t("ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ", "ARTIFICIAL INTELLIGENCE")))
+    entries.append(.aiAssistant(t("ИИ-ассистент", "AI Assistant")))
+    entries.append(.aiSettings(t("Настройки ИИ", "AI Settings"), aiConfig.isReady ? t("Готов", "Ready") : t("Нужен ключ", "Key needed")))
+    entries.append(.aiFooter(t("Ассистент читает чаты, пишет людям от вашего имени, пересказывает переписки и отвечает сам в выбранных чатах. В чате: долгое нажатие на сообщение ▸ «ИИ». В профиле: «…» ▸ «ИИ-автоответ».", "The assistant reads chats, writes to people for you, sums up conversations and answers by itself in the chats you choose. In a chat: long-press a message ▸ AI. In a profile: … ▸ AI Auto-Reply.")))
 
     entries.append(.ghostHeader(strings.ghostHeader))
     entries.append(.ghostMode(strings.ghostMode, values.ghostEnabled))
@@ -213,6 +307,13 @@ private func realGramSettingsEntries(strings: RealGramStringsTable, values: Real
     entries.append(.saveDeletedMessages(strings.saveDeletedMessages, values.saveDeletedMessages))
     entries.append(.saveDeletedMedia(strings.saveDeletedMedia, values.saveDeletedMedia, enabled: values.saveDeletedMessages))
     entries.append(.saveEditHistory(strings.saveEditHistory, values.saveEditHistory))
+    entries.append(.keepSelfDestructing(t("Одноразовые медиа без таймера", "Self-Destructing Media Stays"), values.keepSelfDestructingMedia))
+    entries.append(.messagesFooter(t("Фото и видео «просмотр один раз» и с таймером открываются как обычные: сколько угодно раз, их можно сохранить, отправитель не узнаёт об открытии.", "View-once and timed photos and videos open like any other media, as often as you like, and can be saved; the sender is not told you opened them.")))
+
+    entries.append(.chatsHeader(t("ЧАТЫ И АККАУНТЫ", "CHATS AND ACCOUNTS")))
+    entries.append(.unlimitedPins(t("Закрепы без лимита", "Unlimited Pinned Chats"), values.unlimitedPins))
+    entries.append(.hideSponsored(t("Без рекламы в каналах", "No Sponsored Messages"), values.hideSponsoredMessages))
+    entries.append(.chatsFooter(t("Чаты сверх лимита Telegram закрепляются на этом устройстве. Аккаунтов можно добавить сколько угодно: Настройки ▸ «Добавить аккаунт».", "Chats past Telegram's limit are pinned on this device. Add as many accounts as you like: Settings ▸ Add Account.")))
 
     entries.append(.noticeHeader(strings.noticeHeader))
     entries.append(.sendNoticePrivate(strings.sendNoticePrivate, values.sendDeletionNotice))
@@ -226,6 +327,11 @@ private func realGramSettingsEntries(strings: RealGramStringsTable, values: Real
     entries.append(.protectionHeader(strings.protectionHeader))
     entries.append(.bypassCopyProtection(strings.bypassCopyProtection, values.bypassCopyProtection))
     entries.append(.protectionFooter(strings.protectionFooter))
+
+    entries.append(.designHeader(t("ОФОРМЛЕНИЕ", "DESIGN")))
+    entries.append(.profileV2(t("Новый профиль (Profile v2)", "New Profile (Profile v2)"), values.profileV2Style))
+    entries.append(.settingsV2(t("Новые настройки (Settings v2)", "New Settings (Settings v2)"), values.settingsV2Style))
+    entries.append(.designFooter(t("Профили и вкладка «Настройки» в новом стиле. Новые настройки включаются после перезапуска RealGram.", "Profiles and the Settings tab in the new style. New Settings applies after RealGram restarts.")))
 
     entries.append(.credit(RealGramTexts.credit))
 
@@ -244,25 +350,48 @@ public func realGramSettingsSignal() -> Signal<RealGramSettingsValues, NoError> 
     }
 }
 
+/// `RealGramAISettings.shared` as a signal, current value first.
+public func realGramAISettingsSignal() -> Signal<RealGramAIConfig, NoError> {
+    return Signal { subscriber in
+        let disposable = RealGramAISettings.shared.observe { config in
+            subscriber.putNext(config)
+        }
+        return ActionDisposable {
+            disposable.dispose()
+        }
+    }
+}
+
 public func realGramSettingsController(context: AccountContext) -> ViewController {
+    var pushControllerImpl: ((ViewController) -> Void)?
     let arguments = RealGramSettingsControllerArguments(update: { f in
         RealGramSettings.shared.update(f)
+    }, openAssistant: {
+        pushControllerImpl?(realGramAssistantController(context: context, focusPeerId: nil))
+    }, openAISettings: {
+        pushControllerImpl?(realGramAISettingsController(context: context))
     })
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
-        realGramSettingsSignal()
+        realGramSettingsSignal(),
+        realGramAISettingsSignal()
     )
-    |> map { presentationData, values -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, values, aiConfig -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = RealGramStrings.s(presentationData)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramSettingsEntries(strings: strings, values: values), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramSettingsEntries(presentationData: presentationData, strings: strings, values: values, aiConfig: aiConfig), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 
-    return ItemListController(context: context, state: signal)
+    let controller = ItemListController(context: context, state: signal)
+    pushControllerImpl = { [weak controller] c in
+        controller?.push(c)
+    }
+    return controller
 }
 
 /// The Settings row's icons (vector-drawn, see `RealGramIcons`).
 public let realGramSettingsIcon: UIImage = RealGramIcons.realGramSettingsIcon
 public let realGramGhostSettingsIcon: UIImage = RealGramIcons.ghostSettingsIcon
+public let realGramAISettingsIcon: UIImage = RealGramIcons.aiSettingsIcon

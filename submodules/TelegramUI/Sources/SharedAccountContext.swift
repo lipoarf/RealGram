@@ -1,4 +1,5 @@
 import Foundation
+import RealGramCore
 import UIKit
 import UserNotifications
 import AsyncDisplayKit
@@ -2772,7 +2773,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     /// return the first decision.
     func latchSettingsV2(appConfiguration: AppConfiguration, accountId: AccountRecordId) -> Bool {
         return self.settingsV2Latch.decide {
-            var debugFlag = self.immediateExperimentalUISettings.settingsV2
+            // RealGram: the new style by default (Settings ▸ RealGram ▸ Design).
+            var debugFlag = self.immediateExperimentalUISettings.settingsV2 || RealGramSettings.shared.values.settingsV2Style
             #if DEBUG
             // `SIMCTL_CHILD_TG_SETTINGS_V2=1 xcrun simctl launch …`: Settings v2 for this launch only, without the Debug
             // Settings row (a shared simulator keeps its owner's flags).
@@ -5616,7 +5618,8 @@ private func profileScreenRoute(context: AccountContext, peer: EnginePeer) -> Pr
     let appConfigurationValue: (String) -> Any? = { key in
         return context.getAppConfigValue(key)
     }
-    if ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2, botHasProfileWidget: false, appConfigurationValue: appConfigurationValue) {
+    // RealGram: the new profile by default (Settings ▸ RealGram ▸ Design).
+    if ProfileV2Killswitch.opensProfileV2(debugFlag: context.sharedContext.immediateExperimentalUISettings.profileV2 || RealGramSettings.shared.values.profileV2Style, botHasProfileWidget: false, appConfigurationValue: appConfigurationValue) {
         return .v2
     }
     if case let .user(user) = peer, user.botInfo != nil, ProfileV2Killswitch.opensProfileV2(debugFlag: false, botHasProfileWidget: true, appConfigurationValue: appConfigurationValue) {

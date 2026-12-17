@@ -108,6 +108,8 @@ extension PeerInfoScreenNode {
             }
         case .realGram:
             push(realGramSettingsController(context: self.context))
+        case .realGramAssistant:
+            push(realGramAssistantController(context: self.context, focusPeerId: nil))
         case .privacyAndSecurity:
             if let settings = self.data?.globalSettings {
                 let _ = (combineLatest(self.blockedPeers.get(), self.hasTwoStepAuth.get())
@@ -233,15 +235,16 @@ extension PeerInfoScreenNode {
                 guard let strongSelf = self else {
                     return
                 }
-                var maximumAvailableAccounts: Int = 3
+                // RealGram: no limit on accounts.
+                var maximumAvailableAccounts: Int = 1000
                 if accountAndPeer?.1.isPremium == true && !strongSelf.context.account.testingEnvironment {
-                    maximumAvailableAccounts = 4
+                    maximumAvailableAccounts = 1000
                 }
                 var count: Int = 1
                 for (accountContext, peer, _) in accountsAndPeers {
                     if !accountContext.account.testingEnvironment {
                         if peer.isPremium {
-                            maximumAvailableAccounts = 4
+                            maximumAvailableAccounts = 1000
                         }
                         count += 1
                     }

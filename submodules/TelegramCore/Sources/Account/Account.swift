@@ -1361,6 +1361,12 @@ public class Account {
         self.networkArguments = networkArguments
         self.peerId = peerId
         
+        // RealGram: chats pinned on this device only stay pinned.
+        let realGramAccountPeerId = peerId
+        postbox.setRealGramPinnedItemIdsAdjuster { groupId, itemIds in
+            return realGramPinnedItemIds(accountPeerId: realGramAccountPeerId, groupId: groupId, itemIds: itemIds)
+        }
+        
         self.auxiliaryMethods = auxiliaryMethods
         self.supplementary = supplementary
         self.isSupportUser = isSupportUser

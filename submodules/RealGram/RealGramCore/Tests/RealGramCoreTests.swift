@@ -31,6 +31,35 @@ final class RealGramSettingsTests: XCTestCase {
         XCTAssertFalse(d.isGhostActive)
         XCTAssertTrue(d.bypassCopyProtection)
         XCTAssertTrue(d.backgroundNotifications)
+        XCTAssertTrue(d.keepSelfDestructingMedia)
+        XCTAssertTrue(d.hideSponsoredMessages)
+        XCTAssertTrue(d.unlimitedPins)
+        XCTAssertTrue(d.profileV2Style)
+        XCTAssertTrue(d.settingsV2Style)
+    }
+
+    func testLocalPinsPerAccount() {
+        let pins = RealGramLocalPins(defaults: freshDefaults())
+        pins.add(accountPeerId: 1, groupId: 0, peerId: 10)
+        pins.add(accountPeerId: 1, groupId: 0, peerId: 11)
+        pins.add(accountPeerId: 2, groupId: 0, peerId: 20)
+        XCTAssertEqual(pins.peerIds(accountPeerId: 1, groupId: 0), [10, 11])
+        XCTAssertEqual(pins.peerIds(accountPeerId: 2, groupId: 0), [20])
+        pins.remove(accountPeerId: 1, groupId: 0, peerId: 10)
+        XCTAssertEqual(pins.peerIds(accountPeerId: 1, groupId: 0), [11])
+        XCTAssertEqual(pins.peerIds(accountPeerId: 1, groupId: 1), [])
+    }
+
+    func testAIConfigDefaultsAndAutoReply() {
+        let settings = RealGramAISettings(defaults: freshDefaults())
+        XCTAssertEqual(settings.config.endpoint, RealGramAIConfig.defaultEndpoint)
+        XCTAssertEqual(settings.config.model, RealGramAIConfig.defaultModel)
+        XCTAssertFalse(settings.isAutoReplyEnabled(accountPeerId: 1, peerId: 5))
+        settings.setAutoReply(accountPeerId: 1, peerId: 5, enabled: true)
+        XCTAssertTrue(settings.isAutoReplyEnabled(accountPeerId: 1, peerId: 5))
+        XCTAssertFalse(settings.isAutoReplyEnabled(accountPeerId: 2, peerId: 5))
+        settings.setAutoReply(accountPeerId: 1, peerId: 5, enabled: false)
+        XCTAssertFalse(settings.isAutoReplyEnabled(accountPeerId: 1, peerId: 5))
     }
 
     func testUpdatePersists() {

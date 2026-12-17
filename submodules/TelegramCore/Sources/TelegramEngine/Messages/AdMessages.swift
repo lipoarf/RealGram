@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import RealGramCore
 internal import TelegramApi
 
 private class AdMessagesHistoryContextImpl {
@@ -175,6 +176,11 @@ private class AdMessagesHistoryContextImpl {
             return
         }
         self.isActivated = true
+        
+        // RealGram: no sponsored messages.
+        if RealGramSettings.shared.values.hideSponsoredMessages {
+            return
+        }
         
         let peerId = self.peerId
         let accountPeerId = self.account.peerId

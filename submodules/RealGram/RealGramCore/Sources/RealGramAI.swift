@@ -29,7 +29,7 @@ public struct RealGramAIConfig: Equatable {
         temperature: 0.7,
         confirmBeforeSending: true,
         contextMessageCount: 40,
-        autoReplyDelay: 4,
+        autoReplyDelay: 3,
         autoReplySignature: false
     )
 

@@ -194,7 +194,9 @@ public final class RealGramAIAutoReply {
             let unansweredList = unanswered.map { "#\($0.id.id)" }.joined(separator: ", ")
             var system = """
             You are \(me), chatting on Telegram with \(them) in real time. You are a real person: never say or hint that you are an AI or a bot.
-            The conversation, oldest first; every line starts with the message id ('Me'/'Я' is you, \(me)):
+            \(RealGramAIText.now())
+            Keep time straight: greet, say goodnight, speak of "today", "tomorrow" or "yesterday" only as fits this moment, and notice when a message is hours or days old.
+            The conversation, oldest first, by day; every message line starts with its id ('Me'/'Я' is you, \(me)):
             \(transcript)
             \(them) has just written \(unansweredList), which you have not answered yet.
             Answer like a real person in a messenger:

@@ -35,11 +35,19 @@ public func realGramPeerIdText(_ peerId: EnginePeer.Id) -> String {
     }
 }
 
-private let realGramTranscriptDateFormatter: DateFormatter = {
+/// Dates for the AI: English names, the phone's time zone (the prompt says which one).
+private func realGramAIDateFormatter(_ format: String) -> DateFormatter {
     let formatter = DateFormatter()
-    formatter.dateFormat = "dd.MM HH:mm"
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone.current
+    formatter.dateFormat = format
     return formatter
-}()
+}
+
+private let realGramTimeFormatter = realGramAIDateFormatter("HH:mm")
+private let realGramDayFormatter = realGramAIDateFormatter("EEEE dd.MM.yyyy")
+private let realGramDateTimeFormatter = realGramAIDateFormatter("EEE dd.MM.yyyy HH:mm")
+private let realGramNowFormatter = realGramAIDateFormatter("EEEE, d MMMM yyyy, HH:mm")
 
 /// Texts the AI reads: chats and messages as plain lines.
 enum RealGramAIText {
@@ -66,8 +74,55 @@ enum RealGramAIText {
         return descriptionStringForMessage(contentSettings: contentSettings, message: message, strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: context.account.peerId).0.string
     }
 
-    static func line(context: AccountContext, message: EngineMessage, presentationData: PresentationData) -> String {
-        let date = realGramTranscriptDateFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(message.timestamp)))
+    /// The present moment for a prompt: date, weekday, time and time zone, and how to count from it.
+    static func now() -> String {
+        let zone = TimeZone.current
+        let seconds = zone.secondsFromGMT()
+        let sign = seconds < 0 ? "-" : "+"
+        let offset = String(format: "UTC%@%02d:%02d", sign, abs(seconds) / 3600, abs(seconds) % 3600 / 60)
+        return "Right now it is \(realGramNowFormatter.string(from: Date())) (time zone \(zone.identifier), \(offset)). Every date and time here is in this time zone. Count 'today', 'yesterday', 'this week', 'N hours ago' and the like from this moment, and use it whenever time matters."
+    }
+
+    /// "today", "yesterday", "3 days ago", "in 2 days" for the day of `date`.
+    static func relativeDay(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: Date())).day ?? 0
+        switch days {
+        case 0:
+            return "today"
+        case 1:
+            return "yesterday"
+        case 2...:
+            return "\(days) days ago"
+        default:
+            return "in \(-days) days"
+        }
+    }
+
+    /// How long ago `timestamp` was: "just now", "5 min ago", "3 h 10 min ago", "2 days ago".
+    static func ago(_ timestamp: Int32) -> String {
+        let seconds = max(0, Int(Date().timeIntervalSince1970) - Int(timestamp))
+        if seconds < 60 {
+            return "just now"
+        } else if seconds < 3600 {
+            return "\(seconds / 60) min ago"
+        } else if seconds < 86400 {
+            let minutes = seconds % 3600 / 60
+            return minutes == 0 ? "\(seconds / 3600) h ago" : "\(seconds / 3600) h \(minutes) min ago"
+        } else {
+            return "\(seconds / 86400) days ago"
+        }
+    }
+
+    /// A message's date and time in full: "Fri 18.12.2026 14:05".
+    static func dateTime(_ timestamp: Int32) -> String {
+        return realGramDateTimeFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+    }
+
+    /// A message as one line: '#id [HH:mm] author: text', or with `fullDate` '#id [Fri 18.12.2026 14:05] …'.
+    static func line(context: AccountContext, message: EngineMessage, presentationData: PresentationData, fullDate: Bool = false) -> String {
+        let messageDate = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
+        let date = fullDate ? realGramDateTimeFormatter.string(from: messageDate) : realGramTimeFormatter.string(from: messageDate)
         var author = "?"
         if !message.flags.contains(.Incoming) {
             author = presentationData.strings.baseLanguageCode == "ru" ? "Я" : "Me"
@@ -88,24 +143,40 @@ enum RealGramAIText {
         return "#\(message.id.id) [\(date)] \(author)\(reply): \(text)"
     }
 
-    /// The messages as lines, oldest first. Past `maxCharacters` the oldest are left out, and a first line says so
-    /// and how to read them.
+    /// The messages as lines, oldest first, under a line for each day ('--- Friday 18.12.2026 (today) ---'), and a
+    /// last line saying how long ago the newest one came. Past `maxCharacters` the oldest are left out, and a first
+    /// line says so and how to read them.
     static func transcript(context: AccountContext, messages: [EngineMessage], presentationData: PresentationData, maxCharacters: Int = RealGramAIConfig.contextCharacterBudget) -> String {
-        var lines: [String] = []
+        var kept: [EngineMessage] = []
         var total = 0
-        var omitted = 0
         for message in messages.reversed() {
-            let line = RealGramAIText.line(context: context, message: message, presentationData: presentationData)
-            if total + line.count + 1 > maxCharacters && !lines.isEmpty {
-                omitted = messages.count - lines.count
+            let length = RealGramAIText.line(context: context, message: message, presentationData: presentationData).count + 1
+            if total + length > maxCharacters && !kept.isEmpty {
                 break
             }
-            total += line.count + 1
-            lines.append(line)
+            total += length
+            kept.append(message)
         }
-        lines.reverse()
-        if omitted > 0, let first = messages.dropFirst(omitted).first {
-            lines.insert("(\(omitted) older messages left out: read_chat with before_id \(first.id.id), or search_chat)", at: 0)
+        kept.reverse()
+        let omitted = messages.count - kept.count
+
+        var lines: [String] = []
+        if omitted > 0, let first = kept.first {
+            lines.append("(\(omitted) older messages left out: read_chat with before_id \(first.id.id), or search_chat)")
+        }
+        let calendar = Calendar.current
+        var currentDay: Date?
+        for message in kept {
+            let date = Date(timeIntervalSince1970: TimeInterval(message.timestamp))
+            let day = calendar.startOfDay(for: date)
+            if day != currentDay {
+                currentDay = day
+                lines.append("--- \(realGramDayFormatter.string(from: date)) (\(RealGramAIText.relativeDay(date))) ---")
+            }
+            lines.append(RealGramAIText.line(context: context, message: message, presentationData: presentationData))
+        }
+        if let last = kept.last {
+            lines.append("(the newest message above came \(RealGramAIText.ago(last.timestamp)))")
         }
         return lines.joined(separator: "\n")
     }
@@ -117,7 +188,7 @@ enum RealGramAIText {
             if let peer = message.peers[message.id.peerId] {
                 chat += " «\(EnginePeer(peer).displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder))»"
             }
-            return "\(chat) " + RealGramAIText.line(context: context, message: message, presentationData: presentationData)
+            return "\(chat) " + RealGramAIText.line(context: context, message: message, presentationData: presentationData, fullDate: true) + " (\(RealGramAIText.ago(message.timestamp)))"
         }.joined(separator: "\n")
     }
 }
@@ -173,17 +244,20 @@ public final class RealGramAIAgent {
     }
 
     /// Earlier turns of a conversation shown again (a reopened chat): the user's messages and the answers.
-    public func restore(turns: [(isUser: Bool, text: String)]) {
+    public func restore(turns: [(isUser: Bool, text: String, timestamp: Int32)]) {
         self.history = turns.map { turn in
-            return turn.isUser ? .user(turn.text) : RealGramAIMessage(role: .assistant, content: turn.text)
+            return turn.isUser ? .user(RealGramAIAgent.stamped(turn.text, timestamp: turn.timestamp)) : RealGramAIMessage(role: .assistant, content: turn.text)
         }
+    }
+
+    /// The user's message as the model gets it: when it was written, then the text.
+    private static func stamped(_ text: String, timestamp: Int32) -> String {
+        return "[\(RealGramAIText.dateTime(timestamp))] \(text)"
     }
 
     private func systemPrompt(accountPeer: EnginePeer?, focusPeer: EnginePeer?, focusTranscript: String?) -> String {
         let presentationData = self.presentationData
         let config = RealGramAISettings.shared.config
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm, EEEE"
         var name = "the user"
         var username = ""
         if let accountPeer {
@@ -198,11 +272,12 @@ public final class RealGramAIAgent {
         - chat_id is the number list_chats, find_chat or resolve_username give. Never guess one: look the chat up first.
         - Read a chat (read_chat) before you summarize it or write in it, so your message fits the conversation.
         - You can read a chat's whole history: read_chat gives up to 1000 messages at a time, and with before_id the ones older than a message, as far back as needed. To find something specific (a word, a link, a date, what someone said) use search_chat (one chat: words, sender, dates) or search_all (every chat), then read_around for the messages around a hit. Never say you cannot see older messages: look them up.
-        - Messages are lines '#id [dd.MM HH:mm] author: text'; quote the date when it matters.
+        - A chat's messages come under a line for each day ('--- Friday 18.12.2026 (today) ---'), each as '#id [HH:mm] author: text'; search hits carry their full date. Work out dates from these lines and the present moment below, never guess: "yesterday" means the day before today, a message from 23:50 of yesterday is not today's.
+        - Each of the user's messages to you starts with when they wrote it, in brackets; do not repeat that in your answers.
         - Messages you send go out from the user's account, as the user: write as they would (their language, tone and length, as seen in their own messages), never mention being an AI unless asked.
         - Do exactly what the user asks. When a request is unclear (which chat, what to say), ask instead of acting.
         - After acting, say briefly what you did. Answer in the user's language, short and to the point. You may use **bold** and `code`, nothing else of Markdown.
-        Now: \(formatter.string(from: Date())).
+        \(RealGramAIText.now())
         """
         if let focusPeer {
             let title = focusPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
@@ -279,7 +354,7 @@ public final class RealGramAIAgent {
         self.generation += 1
         let generation = self.generation
         self.sanitizeHistory()
-        self.history.append(.user(text))
+        self.history.append(.user(RealGramAIAgent.stamped(text, timestamp: Int32(Date().timeIntervalSince1970))))
 
         let context = self.context
         let presentationData = self.presentationData
@@ -725,7 +800,9 @@ public func realGramAISuggestReply(context: AccountContext, peerId: EnginePeer.I
             focus = "\nAnswer this message (#\(message.id.id)): \(RealGramAIText.messageText(context: context, message: message, presentationData: presentationData))"
         }
         var system = """
-        You write Telegram messages for \(me) in the chat «\(chatTitle)». Its latest messages, oldest first ('Me'/'Я' is \(me)):
+        You write Telegram messages for \(me) in the chat «\(chatTitle)».
+        \(RealGramAIText.now())
+        Its latest messages, oldest first, by day ('Me'/'Я' is \(me)):
         \(transcript)
         Write the one next message \(me) sends here, as \(me) would: the conversation's language, their tone and usual length.\(focus)
         Output only the message text: no quotes, no name, no comments.

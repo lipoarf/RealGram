@@ -95,7 +95,7 @@ final class RealGramAIChatSession {
         if let data = RealGramSettings.sharedDefaults().data(forKey: "realgram.ai.chat.\(key)"), let saved = try? JSONDecoder().decode([RealGramAIChatEntry].self, from: data) {
             self.entries = saved.filter { !$0.isStatus }
             self.nextId = (self.entries.map { $0.id }.max() ?? 0) + 1
-            let turns = self.entries.suffix(20).map { (isUser: $0.isUser, text: $0.text) }
+            let turns = self.entries.suffix(20).map { (isUser: $0.isUser, text: $0.text, timestamp: $0.timestamp) }
             self.agent.restore(turns: Array(turns))
         }
 

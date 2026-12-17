@@ -54,7 +54,7 @@ private final class RealGramAssistantBubbleView: UIView, UIContextMenuInteractio
 private final class RealGramAssistantView: UIView, UITextViewDelegate {
     private let context: AccountContext
     private var presentationData: PresentationData
-    private let isFocused: Bool
+    private let opensFromChat: Bool
 
     let scrollView = UIScrollView()
     private let inputBackground = UIView()
@@ -85,10 +85,10 @@ private final class RealGramAssistantView: UIView, UITextViewDelegate {
         return RealGramStrings.t(self.presentationData, russian, english)
     }
 
-    init(context: AccountContext, presentationData: PresentationData, isFocused: Bool) {
+    init(context: AccountContext, presentationData: PresentationData, opensFromChat: Bool) {
         self.context = context
         self.presentationData = presentationData
-        self.isFocused = isFocused
+        self.opensFromChat = opensFromChat
         super.init(frame: CGRect())
 
         let theme = presentationData.theme
@@ -113,7 +113,7 @@ private final class RealGramAssistantView: UIView, UITextViewDelegate {
         self.emptyView.addSubview(self.emptyText)
 
         var suggestions: [String] = []
-        if isFocused {
+        if opensFromChat {
             suggestions.append(self.t("Перескажи этот чат", "Sum up this chat"))
             suggestions.append(self.t("Предложи ответ в этот чат", "Suggest a reply in this chat"))
             suggestions.append(self.t("Включи автоответ в этом чате", "Turn auto-reply on in this chat"))
@@ -476,7 +476,7 @@ public final class RealGramAssistantController: ViewController {
 
     override public func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
-        let assistantView = RealGramAssistantView(context: self.context, presentationData: self.presentationData, isFocused: self.focusPeerId != nil)
+        let assistantView = RealGramAssistantView(context: self.context, presentationData: self.presentationData, opensFromChat: self.focusPeerId != nil)
         assistantView.send = { [weak self] text in
             self?.send(text)
         }

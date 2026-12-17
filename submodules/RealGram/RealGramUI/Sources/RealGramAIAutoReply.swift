@@ -11,6 +11,29 @@ struct RealGramAIReplyPart: Equatable {
     var replyTo: Int32?
 }
 
+/// The auto-reply's decision: the messages to send and, when the conversation needs the user themselves, why.
+struct RealGramAIReplyPlan {
+    var parts: [RealGramAIReplyPart]
+    var handoff: String?
+}
+
+/// The auto-reply's answer: `{"messages": [...], "handoff": "…" or null}`, or just the array of messages.
+func realGramParseReplyPlan(_ raw: String) -> RealGramAIReplyPlan {
+    let text = RealGramAIClient.cleanText(raw)
+    if let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end, let data = String(text[start ... end]).data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["messages"] != nil || object["handoff"] != nil {
+        var parts: [RealGramAIReplyPart] = []
+        if let items = object["messages"] as? [Any], let itemsData = try? JSONSerialization.data(withJSONObject: items), let itemsText = String(data: itemsData, encoding: .utf8) {
+            parts = realGramParseReplyParts(itemsText)
+        }
+        var handoff: String?
+        if let reason = (object["handoff"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty, reason.lowercased() != "null" {
+            handoff = reason
+        }
+        return RealGramAIReplyPlan(parts: parts, handoff: handoff)
+    }
+    return RealGramAIReplyPlan(parts: realGramParseReplyParts(raw), handoff: nil)
+}
+
 /// The model's answer as messages: a JSON array of `{"text", "reply_to"}`; anything else is read as plain text, one
 /// message per paragraph (at most four).
 func realGramParseReplyParts(_ raw: String) -> [RealGramAIReplyPart] {
@@ -74,6 +97,9 @@ public final class RealGramAIAutoReply {
         var isOtherTyping = false
         var waitingSince: Double = 0.0
         var isTypingShown = false
+        /// The user's style in this chat, measured at most once an hour.
+        var style: RealGramAIStyle?
+        var styleMeasuredAt: Double = 0.0
     }
 
     private var chats: [Key: ChatState] = [:]
@@ -156,25 +182,64 @@ public final class RealGramAIAutoReply {
         context.account.updateLocalInputActivity(peerId: PeerActivitySpace(peerId: key.peerId, category: .global), activity: .typingText, isPresent: isTyping)
     }
 
+    /// The user's style in the chat: measured on up to 300 of their own messages (the server's search), at most once
+    /// an hour; the messages at hand meanwhile.
+    private func style(context: AccountContext, key: Key, state: ChatState, messages: [EngineMessage]) -> Signal<RealGramAIStyle, NoError> {
+        if let style = state.style, CFAbsoluteTimeGetCurrent() - state.styleMeasuredAt < 3600.0 {
+            return .single(style)
+        }
+        let accountPeerId = key.accountPeerId.toInt64()
+        let peerId = key.peerId.toInt64()
+        return RealGramAIHistory.searchChat(context: context, peerId: key.peerId, query: "", fromId: key.accountPeerId, minDate: nil, maxDate: nil, limit: 300)
+        |> deliverOnMainQueue
+        |> map { [weak state] own -> RealGramAIStyle in
+            // What the auto-reply wrote is not the user's style.
+            let handwritten = own.filter { !RealGramAIAutoReplyLog.shared.contains(accountPeerId: accountPeerId, peerId: peerId, text: $0.text) }
+            let chatHandwritten = messages.filter { $0.flags.contains(.Incoming) || !RealGramAIAutoReplyLog.shared.contains(accountPeerId: accountPeerId, peerId: peerId, text: $0.text) }
+            let style = RealGramAIStyle(messages: chatHandwritten, ownMessages: handwritten)
+            state?.style = style
+            state?.styleMeasuredAt = CFAbsoluteTimeGetCurrent()
+            return style
+        }
+    }
+
     private func answer(context: AccountContext, key: Key, generation: Int) {
         let config = RealGramAISettings.shared.config
         guard config.isReady, let state = self.chats[key] else {
             return
         }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let accountPeerId = key.accountPeerId.toInt64()
+        let peerId = key.peerId.toInt64()
 
+        let messagesSignal = context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: min(config.contextMessageCount, 150)) |> take(1)
         let signal = combineLatest(
-            context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: min(config.contextMessageCount, 150)) |> take(1),
+            messagesSignal |> deliverOnMainQueue |> mapToSignal { [weak self, weak state] messages -> Signal<([EngineMessage], RealGramAIStyle), NoError> in
+                guard let self, let state else {
+                    return .complete()
+                }
+                return self.style(context: context, key: key, state: state, messages: messages)
+                |> map { style in
+                    return (messages, style)
+                }
+            },
             context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: key.accountPeerId)),
             context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: key.peerId))
         )
+        |> take(1)
         |> deliverOnMainQueue
-        state.work.set(signal.startStrict(next: { [weak self] messages, accountPeer, chatPeer in
+        state.work.set(signal.startStrict(next: { [weak self] messagesAndStyle, accountPeer, chatPeer in
             guard let self, let state = self.chats[key], state.generation == generation else {
                 return
             }
+            let messages = messagesAndStyle.0
+            let style = messagesAndStyle.1
             // The user answered meanwhile: nothing to say.
             guard let last = messages.last, last.flags.contains(.Incoming) else {
+                return
+            }
+            // The user is in this conversation themselves (wrote by hand in the last 15 minutes): keep out of it.
+            if let lastOwn = messages.last(where: { !$0.flags.contains(.Incoming) }), Int32(Date().timeIntervalSince1970) - lastOwn.timestamp < 15 * 60, !RealGramAIAutoReplyLog.shared.contains(accountPeerId: accountPeerId, peerId: peerId, text: lastOwn.text) {
                 return
             }
             // What they wrote since the user's last message: the messages to answer.
@@ -187,36 +252,42 @@ public final class RealGramAIAutoReply {
             }
             let unansweredIds = Set(unanswered.map { $0.id.id })
             let knownIds = Set(messages.map { $0.id.id })
+            let recentOwn = Set(messages.suffix(60).filter { !$0.flags.contains(.Incoming) }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
 
             let me = accountPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the user"
             let them = chatPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the other person"
             let transcript = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
             let unansweredList = unanswered.map { "#\($0.id.id)" }.joined(separator: ", ")
             var system = """
-            You are \(me), chatting on Telegram with \(them) in real time. You are a real person: never say or hint that you are an AI or a bot.
+            You answer Telegram messages for \(me) while they are away, in their name, in the chat with \(them). To \(them) it must read exactly as if \(me) wrote it: never say or hint that an AI or a bot is answering.
             \(RealGramAIText.now())
-            Keep time straight: greet, say goodnight, speak of "today", "tomorrow" or "yesterday" only as fits this moment, and notice when a message is hours or days old.
             \(RealGramAIText.readingRules(userName: me))
             In this chat you are ME. Stay consistent with everything ME already said here (facts, plans, promises, opinions); never contradict it unless the newest messages changed it.
             \(RealGramAIText.generalMemory(context: context))
             The conversation:
             \(transcript)
-            \(them) has just written \(unansweredList), which you have not answered yet.
-            Answer like a real person in a messenger:
-            - Write in \(me)'s own manner, as seen in their messages above: language, length, slang, punctuation, emoji or none, capital letters or not.
-            - Several separate things to answer, or a long thought: split it into several short messages, as people do. One message when one is enough. Never more than 4.
+            \(them) has just written \(unansweredList), which ME has not answered yet.
+
+            \(style.prompt(name: me))
+
+            What you may say. You are standing in for a real person, so:
+            - You know about \(me) only what this chat, the memory above and \(me)'s own instructions say. Never make up anything about \(me)'s life: no events (a breakup, a party, a trip), no feelings or moods, no state (drunk, ill, tired, sad), no place, no plans, no people. If \(them) asks something you do not know (why, where, with whom, what happened), stay vague the way \(me) would ("да так", "потом расскажу", "долгая история") or ask back; never invent the answer.
+            - Never decide for \(me): no confessing or rejecting feelings, no flirting beyond how ME already talks to \(them), no starting or ending a relationship, no jealousy, no agreeing to meet or to a time, no promises, no money, no secrets, no serious apologies or accusations.
+            - Calm and even, as people text: no drama, no self-pity, no exaggeration, never the same thought twice (in this answer or as something ME already wrote), no made-up typos, no "ой" corrections, no playing drunk; write only as cleanly or as sloppily as ME's real messages above.
+            - Answer only what \(them) wrote; do not start new topics.
+            - Fewer messages is better: one when one is enough, at most \(style.maxParts).
             - When \(them) asked several things, or you answer something that is not their last message, set reply_to to the id of the message you answer; otherwise null.
-            - Do not repeat what was already said; do not answer what you answered before.
-            - If nothing needs an answer (a goodbye already answered, a sticker that needs none), output [].
-            Output only a JSON array, nothing else: [{"text": "message", "reply_to": 123 or null}, ...]
+            - If nothing needs an answer (a goodbye already answered, a sticker, "ок", a laugh), send nothing.
+            Hand the chat back to \(me) (handoff) instead of answering when the conversation needs \(me) themselves: feelings or the relationship between them, a quarrel or hurt, someone upset or in trouble, a question only \(me) can answer truthfully, a meeting, a promise, money, anything private or serious. Then send nothing, or at most one short neutral message that commits to nothing (like "щас не могу, позже напишу" in ME's manner), and give the reason.
+            Output only JSON, nothing else: {"messages": [{"text": "message", "reply_to": 123 or null}, ...], "handoff": null or "why \(me) should answer, in \(me)'s language, one short sentence"}
             """
             let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
             if !persona.isEmpty {
-                system += "\nYour own instructions (from \(me)):\n\(persona)"
+                system += "\n\(me)'s own instructions (they win over everything above except the rules on making things up and on deciding for \(me)):\n\(persona)"
             }
 
             let client = RealGramAIClient(config: config)
-            let request = client.stream(messages: [.system(system), .user("Reply now.")], maxTokens: 900, onContent: { _ in
+            let request = client.stream(messages: [.system(system), .user("Decide and answer now.")], maxTokens: 900, onContent: { _ in
             }, completion: { [weak self] result in
                 guard let self, let state = self.chats[key], state.generation == generation else {
                     return
@@ -224,25 +295,56 @@ public final class RealGramAIAutoReply {
                 guard case let .success(message) = result else {
                     return
                 }
-                var parts = realGramParseReplyParts(message.content ?? "")
-                for i in 0 ..< parts.count {
-                    if let replyTo = parts[i].replyTo, !knownIds.contains(replyTo) {
-                        parts[i].replyTo = nil
+                let plan = realGramParseReplyPlan(message.content ?? "")
+                var parts: [RealGramAIReplyPart] = []
+                var seen = Set<String>()
+                for var part in plan.parts {
+                    let normalized = part.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    // Never the same thing twice, nor what ME already wrote.
+                    if normalized.isEmpty || recentOwn.contains(normalized) || !seen.insert(normalized).inserted {
+                        continue
+                    }
+                    if let replyTo = part.replyTo, !knownIds.contains(replyTo) {
+                        part.replyTo = nil
                     }
                     // A reply to the very last message of a single unanswered one is just the next message.
-                    if let replyTo = parts[i].replyTo, unansweredIds.count == 1, replyTo == last.id.id {
-                        parts[i].replyTo = nil
+                    if let replyTo = part.replyTo, unansweredIds.count == 1, replyTo == last.id.id {
+                        part.replyTo = nil
                     }
+                    parts.append(part)
+                }
+                if plan.handoff != nil {
+                    parts = Array(parts.prefix(1))
+                } else {
+                    parts = Array(parts.prefix(style.maxParts))
                 }
                 if config.autoReplySignature, !parts.isEmpty {
                     parts[parts.count - 1].text += "\n\n" + RealGramStrings.t(presentationData, "— ответ ИИ-ассистента RealGram", "— an AI assistant's reply (RealGram)")
                 }
-                self.send(context: context, key: key, generation: generation, parts: parts[...], isFirst: true)
+                if let reason = plan.handoff {
+                    self.handOff(context: context, key: key, chatTitle: them, reason: reason)
+                }
+                // As long as the user takes to answer, on the scale of this chat (at most a minute more).
+                var delay = 0.0
+                if let replyDelay = style.medianReplyDelay {
+                    let waited = CFAbsoluteTimeGetCurrent() - state.waitingSince
+                    delay = min(60.0, max(0.0, replyDelay - waited)) * Double.random(in: 0.7 ... 1.2)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: { [weak self] in
+                    self?.send(context: context, key: key, generation: generation, parts: parts[...], isFirst: true)
+                })
             })
             state.work.set(ActionDisposable {
                 request.cancel()
             })
         }))
+    }
+
+    /// The conversation needs the user: auto-reply goes off in this chat, and a notification says why.
+    private func handOff(context: AccountContext, key: Key, chatTitle: String, reason: String) {
+        RealGramAISettings.shared.setAutoReply(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64(), enabled: false)
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        RealGramLocalNotifications.postNotice(context: context, peerId: key.peerId, title: RealGramStrings.t(presentationData, "ИИ передал вам чат «\(chatTitle)»", "The AI handed «\(chatTitle)» back to you"), body: reason + RealGramStrings.t(presentationData, " Автоответ в этом чате выключен.", " Auto-reply is off in this chat."))
     }
 
     /// Sends the parts one by one: "typing" for a time that fits each, a short pause between them. A new message from
@@ -266,6 +368,7 @@ public final class RealGramAIAutoReply {
             if let replyTo = part.replyTo {
                 replySubject = EngineMessageReplySubject(messageId: EngineMessage.Id(peerId: key.peerId, namespace: Namespaces.Message.Cloud, id: replyTo), quote: nil, innerSubject: nil)
             }
+            RealGramAIAutoReplyLog.shared.record(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64(), text: part.text)
             let _ = enqueueMessages(account: context.account, peerId: key.peerId, messages: [.message(text: part.text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: replySubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
             let rest = parts.dropFirst()
             if rest.isEmpty {

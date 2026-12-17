@@ -74,4 +74,19 @@ public enum RealGramLocalNotifications {
             center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil), withCompletionHandler: nil)
         }
     }
+
+    /// RealGram's own notice about a chat (the AI handing a conversation back): tapping it opens the chat.
+    public static func postNotice(context: AccountContext, peerId: EnginePeer.Id, title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.threadIdentifier = "\(peerId.toInt64())"
+        content.userInfo = [
+            "accountId": context.account.id.int64,
+            "peerId": peerId.toInt64()
+        ]
+        let identifier = "realgram-notice-\(context.account.id.int64)-\(peerId.toInt64())-\(Int(Date().timeIntervalSince1970))"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil), withCompletionHandler: nil)
+    }
 }

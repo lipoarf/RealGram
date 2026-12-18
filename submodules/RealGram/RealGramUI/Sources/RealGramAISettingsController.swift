@@ -226,7 +226,7 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
     if memoryCount > 0 {
         entries.append(.clearMemory(t("Очистить память (\(memoryCount))", "Clear Memory (\(memoryCount))")))
     }
-    entries.append(.memoryFooter(t("Скажите ассистенту «запомни, что…» — он сохранит это о вас или о чате и будет учитывать во всех ответах и автоответах. «Забудь…» удаляет заметку.", "Tell the assistant \"remember that…\" and it keeps it about you or about a chat, in every answer and auto-reply. \"Forget…\" deletes a note.") + (memoryCount == 0 ? t(" Сейчас заметок нет.", " There are no notes yet.") : "")))
+    entries.append(.memoryFooter(t("Скажите ассистенту «запомни, что…» — он сохранит это о вас или о чате и будет учитывать во всех ответах и автоответах. «Забудь…» удаляет заметку. Описание каждого чата, где ИИ работает (кто собеседник, кто вы для него, о чём говорите), он ведёт сам; спросите в чате «что ты о нём знаешь?» и поправьте словами.", "Tell the assistant \"remember that…\" and it keeps it about you or about a chat, in every answer and auto-reply. \"Forget…\" deletes a note. The AI itself keeps a description of every chat it works in (who they are, who you are to them, what you talk about); ask \"what do you know about them?\" there and correct it in words.") + (memoryCount == 0 ? t(" Сейчас заметок нет.", " There are no notes yet.") : "")))
 
     entries.append(.personaHeader(t("ВАШИ ИНСТРУКЦИИ", "YOUR INSTRUCTIONS")))
     entries.append(.persona(t("Например: пиши коротко, без смайликов, на «ты»", "For example: write briefly, informally, no emoji"), config.persona))

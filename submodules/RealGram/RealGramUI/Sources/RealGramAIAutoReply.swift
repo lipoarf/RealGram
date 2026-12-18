@@ -15,6 +15,8 @@ struct RealGramAIReplyPart: Equatable {
 struct RealGramAIReplyPlan {
     var parts: [RealGramAIReplyPart]
     var handoff: String?
+    /// A message to pin for both, when the AI wants one pinned.
+    var pin: Int32?
     /// False when the answer is empty or JSON that was cut off: not a decision to stay silent, and never sent.
     var isReadable: Bool
 }
@@ -38,13 +40,28 @@ func realGramCleanReplyParts(_ parts: [RealGramAIReplyPart], messages: [EngineMe
         if let replyTo = part.replyTo, !knownIds.contains(replyTo) || (unansweredCount == 1 && replyTo == lastId) {
             part.replyTo = nil
         }
+        // One quote is enough for several messages in a row about the same one.
+        if let replyTo = part.replyTo, unique.last(where: { $0.replyTo != nil })?.replyTo == replyTo {
+            part.replyTo = nil
+        }
         unique.append(part)
     }
     let fresh = unique.filter { $0.text.count <= 20 || !recentOwn.contains(normalized($0.text)) }
     return fresh.isEmpty ? Array(unique.prefix(1)) : Array(fresh.prefix(maxParts))
 }
 
-/// The auto-reply's answer: `{"messages": [...], "handoff": "…" or null}`, or just the array of messages.
+/// A message id as the model gives it: 105, "105" or "#105".
+private func realGramMessageNumber(_ value: Any?) -> Int32? {
+    if let number = value as? NSNumber {
+        return Int32(exactly: number.int64Value)
+    } else if let string = value as? String {
+        return Int32(string.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
+    }
+    return nil
+}
+
+/// The auto-reply's answer: `{"messages": [...], "pin": id or null, "handoff": "…" or null}`, or just the array of
+/// messages.
 func realGramParseReplyPlan(_ raw: String) -> RealGramAIReplyPlan {
     let text = RealGramAIClient.cleanText(raw)
     if let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end, let data = String(text[start ... end]).data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["messages"] != nil || object["handoff"] != nil {
@@ -56,10 +73,10 @@ func realGramParseReplyPlan(_ raw: String) -> RealGramAIReplyPlan {
         if let reason = (object["handoff"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty, reason.lowercased() != "null" {
             handoff = reason
         }
-        return RealGramAIReplyPlan(parts: parts, handoff: handoff, isReadable: true)
+        return RealGramAIReplyPlan(parts: parts, handoff: handoff, pin: realGramMessageNumber(object["pin"]), isReadable: true)
     }
     let parts = realGramParseReplyParts(raw)
-    return RealGramAIReplyPlan(parts: parts, handoff: nil, isReadable: !parts.isEmpty || text == "[]")
+    return RealGramAIReplyPlan(parts: parts, handoff: nil, pin: nil, isReadable: !parts.isEmpty || text == "[]")
 }
 
 /// The model's answer as messages: a JSON array of `{"text", "reply_to"}`; anything else is read as plain text, one
@@ -81,16 +98,10 @@ func realGramParseReplyParts(_ raw: String) -> [RealGramAIReplyPart] {
                     if partText.isEmpty {
                         continue
                     }
-                    var replyTo: Int32?
-                    if let number = dictionary["reply_to"] as? NSNumber {
-                        replyTo = number.int32Value
-                    } else if let string = dictionary["reply_to"] as? String {
-                        replyTo = Int32(string.trimmingCharacters(in: CharacterSet(charactersIn: "# ")))
-                    }
-                    parts.append(RealGramAIReplyPart(text: partText, replyTo: replyTo))
+                    parts.append(RealGramAIReplyPart(text: partText, replyTo: realGramMessageNumber(dictionary["reply_to"])))
                 }
             }
-            return Array(parts.prefix(5))
+            return Array(parts.prefix(6))
         }
     }
     // JSON that does not parse (cut off by the token limit) is not a message.
@@ -109,7 +120,8 @@ func realGramParseReplyParts(_ raw: String) -> [RealGramAIReplyPart] {
 /// assistant), written to pass for the user in a live conversation:
 /// - it waits while the other person is still typing, and starts thinking a second after their last message;
 /// - it reads everything they wrote since the last answer and answers it in one go, in one or several messages,
-///   replying to a particular message where that helps;
+///   as the moment asks, replying to a particular message of theirs or of the user's where that helps, and now and
+///   then pins a message both will need;
 /// - "typing" shows while the model thinks, and the first message goes out as soon as it is ready;
 /// - a new message in the first seconds starts the answer over; a later one is answered next;
 /// - a failed or hanging request is asked again, three times in all.
@@ -154,6 +166,8 @@ public final class RealGramAIAutoReply {
         var style: RealGramAIStyle?
         var styleMeasuredAt: Double = 0.0
         var styleRequestedAt: Double = 0.0
+        /// When the AI last pinned a message here.
+        var pinnedAt: Double = 0.0
         let styleWork = MetaDisposable()
     }
 
@@ -182,6 +196,8 @@ public final class RealGramAIAutoReply {
     /// A message older than this is not answered (one that arrives after a long time offline, or the last message of
     /// a chat whose auto-reply was just turned on).
     private static let freshness: Int32 = 10 * 60
+    /// The least time between two pins in a chat, in seconds: each one notifies the other person.
+    private static let pinInterval: Double = 5 * 60
 
     private init() {
     }
@@ -472,9 +488,12 @@ public final class RealGramAIAutoReply {
         \(style.prompt(name: me))
 
         Rules:
-        - Always answer, short and natural, at most \(style.maxParts) message(s). Feelings first, with warmth, then the question. Help briefly with studies or work. Keep the talk going with interest in \(them); never say ME is busy, leaving or going to sleep.
-        - Use only facts about ME from this chat, the notes and ME's instructions. Asked about something unknown (what ME is doing, where, why), stay vague or ask back; never invent events, feelings or plans.
-        - Never decide for ME: no declarations, promises, agreed meetings or money. To an invitation be warm but do not commit. Flirt no more than ME already does.
+        - Always answer, short and natural. Feelings first, with warmth, then the question. Help briefly with studies or work. Keep the talk going with interest in \(them); never say ME is busy, leaving or going to sleep.
+        - Send as many messages as a person would right now: often one, sometimes a thought split over two or three, at most \(style.maxParts). Not every one needs a question.
+        - reply_to quotes a message, theirs or ME's own. When they wrote about several different things, give each answer the #id it answers; when they ask about an older message, or you come back to one, give the #id of that older message; null when you simply go on.
+        - pin is nearly always null. Give an #id only for something both will look up later: an agreed time, a list, a link they asked to keep.
+        - Use only facts about ME from this chat, its description, the notes and ME's instructions. Asked about something unknown (what ME is doing, where, why), stay vague or ask back; never invent events, feelings or plans.
+        - Never decide for ME: no declarations, promises, agreed meetings or money. To an invitation be warm but leave it open ("maybe", "I'll tell you later"): no "let's go", no yes, no plan. Flirt no more than ME already does.
         - Do not repeat what ME already wrote. Use the right gender forms for both.
         - handoff (and no messages) only for a declaration or decision about their relationship, a serious quarrel, danger, money, or a serious question whether a bot or an AI is writing.
         """
@@ -484,7 +503,7 @@ public final class RealGramAIAutoReply {
         }
         system += """
 
-        Output only JSON: {"messages": [{"text": "…", "reply_to": null or the #id it answers}], "handoff": null or "reason in one short sentence, in ME's language"}
+        Output only JSON: {"messages": [{"text": "…", "reply_to": id or null}], "pin": null, "handoff": null or "reason in one short sentence, in ME's language"}
         Answer at once; do not deliberate or weigh drafts.
         """
         return system
@@ -503,7 +522,7 @@ public final class RealGramAIAutoReply {
             guard let self, let state = self.chats[key], state.generation == generation else {
                 return
             }
-            var plan = RealGramAIReplyPlan(parts: [], handoff: nil, isReadable: false)
+            var plan = RealGramAIReplyPlan(parts: [], handoff: nil, pin: nil, isReadable: false)
             var problem = RealGramStrings.t(presentationData, "пустой или обрезанный ответ", "an empty or cut off answer")
             switch result {
             case let .success(message):
@@ -516,12 +535,16 @@ public final class RealGramAIAutoReply {
                 return
             }
             state.answeredId = lastId
+            RealGramAIChatDescriber.shared.updateIfNeeded(context: context, peerId: key.peerId, messages: messages)
             if let reason = plan.handoff {
                 self.handOff(context: context, key: key, chatTitle: them, reason: reason)
                 self.finish(context: context, key: key, state: state)
                 return
             }
             var parts = realGramCleanReplyParts(plan.parts, messages: messages, unansweredCount: unansweredCount, lastId: lastId, maxParts: maxParts)
+            if let pin = plan.pin {
+                self.pin(context: context, key: key, state: state, id: pin, messages: messages)
+            }
             if parts.isEmpty {
                 self.report(context: context, key: key, chat: them, "решил, что отвечать не нужно", "decided nothing needs an answer")
                 self.finish(context: context, key: key, state: state)
@@ -572,6 +595,16 @@ public final class RealGramAIAutoReply {
         self.report(context: context, key: key, chat: chatTitle, "оставил ответ вам: \(reason)", "left the answer to you: \(reason)")
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         RealGramLocalNotifications.postNotice(context: context, peerId: key.peerId, title: RealGramStrings.t(presentationData, "Ответьте сами: «\(chatTitle)»", "Answer «\(chatTitle)» yourself"), body: reason)
+    }
+
+    /// Pins a message of the chat for both, without a sound, at most once in five minutes.
+    private func pin(context: AccountContext, key: Key, state: ChatState, id: Int32, messages: [EngineMessage]) {
+        let now = CFAbsoluteTimeGetCurrent()
+        guard now - state.pinnedAt > RealGramAIAutoReply.pinInterval, let message = messages.first(where: { $0.id.namespace == Namespaces.Message.Cloud && $0.id.id == id }), !message.tags.contains(.pinned) else {
+            return
+        }
+        state.pinnedAt = now
+        let _ = context.engine.messages.requestUpdatePinnedMessage(peerId: key.peerId, update: .pin(id: message.id, silent: true, forThisPeerOnlyIfPossible: false)).startStandalone()
     }
 
     /// Sends the answer once `autoReplyDelay` seconds have passed since the last message: the model's thinking counts.

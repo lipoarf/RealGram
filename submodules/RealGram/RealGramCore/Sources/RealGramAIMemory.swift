@@ -14,6 +14,20 @@ public final class RealGramAIMemory: @unchecked Sendable {
         }
     }
 
+    /// The AI's description of a chat: who is who and what is going on, kept by the AI itself from the chat's
+    /// messages up to `lastMessageId`.
+    public struct About: Codable, Equatable {
+        public var text: String
+        public var timestamp: Int32
+        public var lastMessageId: Int32
+
+        public init(text: String, timestamp: Int32, lastMessageId: Int32) {
+            self.text = text
+            self.timestamp = timestamp
+            self.lastMessageId = lastMessageId
+        }
+    }
+
     /// The most notes one chat (or the general list) keeps; past it the oldest go.
     public static let maxNotes = 50
 
@@ -105,12 +119,41 @@ public final class RealGramAIMemory: @unchecked Sendable {
         self.store([], self.key(accountPeerId: accountPeerId, peerId: peerId))
     }
 
-    /// Every note of an account, in all chats and the general list.
+    private func aboutKey(accountPeerId: Int64, peerId: Int64) -> String {
+        return "realgram.ai.memory.\(accountPeerId).\(peerId).about"
+    }
+
+    public func about(accountPeerId: Int64, peerId: Int64) -> About? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let data = self.defaults.data(forKey: self.aboutKey(accountPeerId: accountPeerId, peerId: peerId)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(About.self, from: data)
+    }
+
+    /// Replaces a chat's description; an empty text removes it. `lastMessageId` nil keeps the one it had.
+    public func setAbout(accountPeerId: Int64, peerId: Int64, text: String, lastMessageId: Int32?) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = self.about(accountPeerId: accountPeerId, peerId: peerId)
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let key = self.aboutKey(accountPeerId: accountPeerId, peerId: peerId)
+        let about = About(text: text, timestamp: Int32(Date().timeIntervalSince1970), lastMessageId: lastMessageId ?? previous?.lastMessageId ?? 0)
+        if text.isEmpty {
+            self.defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(about) {
+            self.defaults.set(data, forKey: key)
+        }
+        self.updateIndex(key: key, present: !text.isEmpty)
+    }
+
+    /// Every note of an account, in all chats and the general list; a chat's description counts as one.
     public func count(accountPeerId: Int64) -> Int {
         self.lock.lock()
         defer { self.lock.unlock() }
         let prefix = "realgram.ai.memory.\(accountPeerId)."
-        return (self.defaults.stringArray(forKey: "realgram.ai.memory.index") ?? []).filter { $0.hasPrefix(prefix) }.reduce(0) { $0 + self.load($1).count }
+        return (self.defaults.stringArray(forKey: "realgram.ai.memory.index") ?? []).filter { $0.hasPrefix(prefix) }.reduce(0) { $0 + ($1.hasSuffix(".about") ? 1 : self.load($1).count) }
     }
 
     public func clearAll(accountPeerId: Int64) {

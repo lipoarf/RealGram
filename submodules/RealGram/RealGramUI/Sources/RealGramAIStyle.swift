@@ -20,9 +20,9 @@ struct RealGramAIStyle {
     let replyQuoteShare: Double
     let examples: [String]
 
-    /// The most messages one answer may have.
+    /// The most messages one answer may have: how many is up to the moment, not a fixed number.
     var maxParts: Int {
-        return max(1, min(4, self.longBurst))
+        return max(3, min(6, self.longBurst + 1))
     }
 
     private static let swearStems = ["хуй", "хуе", "хуё", "хуя", "пизд", "еба", "бля", "ебан", "ебат", "ебу", "ёб", "сука", "нахер", "нахуй", "заеб", "fuck", "shit"]
@@ -136,11 +136,11 @@ struct RealGramAIStyle {
     /// The profile for a prompt: numbers and examples, and what follows from them.
     func prompt(name: String) -> String {
         if self.sampleCount < 5 {
-            return "There are too few of \(name)'s own messages to measure their style: write short, plain, neutral messages, one at a time."
+            return "There are too few of \(name)'s own messages to measure their style: write short, plain, neutral messages."
         }
         var lines: [String] = ["How \(name) really writes (measured on \(self.sampleCount) of their messages; follow it exactly):"]
         lines.append("- Length: usually about \(self.medianLength) characters, rarely more than \(max(self.longLength, self.medianLength)). Never write longer messages than they do.")
-        lines.append("- Messages in a row: usually \(self.medianBurst), at most \(self.maxParts). Never send more in one go.")
+        lines.append("- Messages in a row: usually \(self.medianBurst), now and then up to \(self.longBurst).")
         lines.append("- " + RealGramAIStyle.describe(self.lowercaseShare, often: "Starts messages with a small letter.", sometimes: "Starts messages with a small or a capital letter.", rarely: "Usually starts messages with a capital letter.", never: "Starts messages with a capital letter."))
         lines.append("- " + RealGramAIStyle.describe(self.endPunctuationShare, often: "Ends messages with a full stop, ! or ?.", sometimes: "Ends messages with punctuation only sometimes.", rarely: "Hardly ever ends a message with a full stop.", never: "Never ends a message with a full stop."))
         lines.append("- Emoji: " + RealGramAIStyle.describe(self.emojiShare, often: "often.", sometimes: "sometimes.", rarely: "rarely.", never: "never; do not use any."))
@@ -148,7 +148,9 @@ struct RealGramAIStyle {
             lines.append("- Uses ')' as a smile " + RealGramAIStyle.describe(self.bracketSmileShare, often: "often.", sometimes: "sometimes.", rarely: "now and then.", never: "never."))
         }
         lines.append("- Swearing: " + RealGramAIStyle.describe(self.swearShare, often: "often.", sometimes: "sometimes.", rarely: "rarely.", never: "never; do not swear."))
-        lines.append("- Replies with a quote (reply_to): " + RealGramAIStyle.describe(self.replyQuoteShare, often: "often.", sometimes: "sometimes.", rarely: "rarely: use reply_to only when it would be unclear otherwise.", never: "never: leave reply_to null."))
+        if self.replyQuoteShare >= 0.25 {
+            lines.append("- Often replies with a quote (reply_to).")
+        }
         lines.append("Their own messages, newest last (copy their words, slang and manner, never their content):")
         for example in self.examples {
             lines.append("  | \(example)")

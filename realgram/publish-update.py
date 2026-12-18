@@ -70,6 +70,9 @@ def main():
 
     # Last: the app must not hear of a build that is not there yet.
     body = {"message": f"RealGram {newest['version']}", "content": base64.b64encode(json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii")}
+    # The repository is public: GitHub's own address, not the account's.
+    user = json.loads(gh("api", "user"))
+    body["author"] = body["committer"] = {"name": user["login"], "email": f"{user['id']}+{user['login']}@users.noreply.github.com"}
     if current:
         body["sha"] = current["sha"]
     gh("api", "-X", "PUT", f"repos/{UPDATES_REPO}/contents/updates.json", "--input", "-", stdin=json.dumps(body).encode("utf-8"))

@@ -15,16 +15,21 @@ private final class RealGramSettingsControllerArguments {
     let openAssistant: () -> Void
     let openAISettings: () -> Void
     let openThemes: () -> Void
+    let openAutopilot: () -> Void
+    let openUpdates: () -> Void
 
-    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void) {
+    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void, openAutopilot: @escaping () -> Void, openUpdates: @escaping () -> Void) {
         self.update = update
         self.openAssistant = openAssistant
         self.openAISettings = openAISettings
         self.openThemes = openThemes
+        self.openAutopilot = openAutopilot
+        self.openUpdates = openUpdates
     }
 }
 
 private enum RealGramSettingsSection: Int32 {
+    case updates
     case ai
     case ghost
     case ghostParts
@@ -38,9 +43,11 @@ private enum RealGramSettingsSection: Int32 {
 }
 
 private enum RealGramSettingsEntry: ItemListNodeEntry {
+    case updates(String, String)
     case aiHeader(String)
     case aiAssistant(String)
     case aiSettings(String, String)
+    case autopilot(String)
     case aiFooter(String)
 
     case ghostHeader(String)
@@ -90,7 +97,9 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .aiHeader, .aiAssistant, .aiSettings, .aiFooter:
+        case .updates:
+            return RealGramSettingsSection.updates.rawValue
+        case .aiHeader, .aiAssistant, .aiSettings, .autopilot, .aiFooter:
             return RealGramSettingsSection.ai.rawValue
         case .ghostHeader, .ghostMode:
             return RealGramSettingsSection.ghost.rawValue
@@ -115,14 +124,18 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .updates:
+            return -20
         case .aiHeader:
             return -10
         case .aiAssistant:
             return -9
         case .aiSettings:
             return -8
-        case .aiFooter:
+        case .autopilot:
             return -7
+        case .aiFooter:
+            return -6
         case .ghostHeader:
             return 0
         case .ghostMode:
@@ -216,6 +229,14 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
         case let .aiSettings(title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.designSettingsIcon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openAISettings()
+            })
+        case let .autopilot(title):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.autopilotSettingsIcon, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.openAutopilot()
+            })
+        case let .updates(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.updatesSettingsIcon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.openUpdates()
             })
         case let .keepSelfDestructing(title, value):
             return self.switchItem(presentationData, title, value, enabled: true, icon: RealGramIcons.mediaSettingsIcon) { value in
@@ -311,9 +332,12 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
         return RealGramStrings.t(presentationData, russian, english)
     }
 
+    entries.append(.updates(t("Обновления", "Updates"), RealGramUpdates.shared.available.map { t("Вышла \($0.release.version)", "\($0.release.version) is out") } ?? RealGramRelease.current.version))
+
     entries.append(.aiHeader(t("ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ", "ARTIFICIAL INTELLIGENCE")))
     entries.append(.aiAssistant(t("ИИ-ассистент", "AI Assistant")))
     entries.append(.aiSettings(t("Настройки ИИ", "AI Settings"), aiConfig.isReady ? t("Готов", "Ready") : t("Нужен ключ", "Key needed")))
+    entries.append(.autopilot(t("Автопилот канала", "Channel Autopilot")))
     entries.append(.aiFooter(t("Ассистент читает чаты, пишет людям от вашего имени, пересказывает переписки и отвечает сам в выбранных чатах. В чате: долгое нажатие на сообщение ▸ «ИИ». В профиле: «…» ▸ «ИИ-автоответ».", "The assistant reads chats, writes to people for you, sums up conversations and answers by itself in the chats you choose. In a chat: long-press a message ▸ AI. In a profile: … ▸ AI Auto-Reply.")))
 
     entries.append(.ghostHeader(strings.ghostHeader))
@@ -398,6 +422,10 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
         pushControllerImpl?(realGramAISettingsController(context: context))
     }, openThemes: {
         pushControllerImpl?(realGramThemesController(context: context))
+    }, openAutopilot: {
+        pushControllerImpl?(realGramAutopilotController(context: context))
+    }, openUpdates: {
+        pushControllerImpl?(realGramUpdatesController(context: context))
     })
 
     let signal = combineLatest(queue: .mainQueue(),

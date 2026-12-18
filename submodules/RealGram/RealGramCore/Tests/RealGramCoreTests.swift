@@ -238,3 +238,44 @@ final class RealGramEditHistoryStoreTests: XCTestCase {
         XCTAssertFalse(store.hasVersions(peerKey: 1, namespace: 0, messageId: 11))
     }
 }
+
+final class RealGramUpdatesTests: XCTestCase {
+    func testEveryBuildHasItsVersion() {
+        XCTAssertFalse(RealGramRelease.embedded.isEmpty)
+        XCTAssertEqual(RealGramRelease.embedded.map { $0.number }, RealGramRelease.embedded.map { $0.number }.sorted(by: >))
+    }
+
+    func testPackageComesOnlyFromTheUpdatesRepository() {
+        func url(_ string: String) -> URL? {
+            return RealGramUpdateManifest(releases: [], package: RealGramUpdateManifest.Package(number: 99, url: string, size: 1), aiRules: nil).packageURL
+        }
+        XCTAssertNotNil(url("https://github.com/lipoarf/RealGram-updates/releases/download/v9/RealGram-9.ipa"))
+        XCTAssertNil(url("http://github.com/lipoarf/RealGram-updates/releases/download/v9/RealGram-9.ipa"))
+        XCTAssertNil(url("https://example.com/lipoarf/RealGram-updates/releases/download/v9/RealGram-9.ipa"))
+        XCTAssertNil(url("https://github.com/someone/else/releases/download/v9/RealGram-9.ipa"))
+    }
+}
+
+final class RealGramAutopilotTests: XCTestCase {
+    func testSlotsAreSpreadAndInTheFuture() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 5 * 3600)!
+        let now = Date(timeIntervalSince1970: 1_797_600_000)
+        for frequency in RealGramAutopilotConfig.frequencies {
+            var config = RealGramAutopilotConfig()
+            config.postsPerWeek = frequency
+            let slots = config.slots(count: min(7, frequency), now: now, calendar: calendar)
+            XCTAssertEqual(slots.count, min(7, frequency))
+            XCTAssertEqual(slots, slots.sorted())
+            XCTAssertEqual(Set(slots).count, slots.count)
+            XCTAssertTrue(slots.allSatisfy { $0 > now.addingTimeInterval(3599.0) })
+        }
+    }
+
+    func testParseLeavesOutWhatTelegramRefuses() {
+        let posts = RealGramAutopilotConfig.parse("<think>x</think>{\"posts\": [{\"title\": \"A\", \"text\": \"b\", \"options\": []}, {\"title\": \"\", \"text\": \"q?\", \"options\": [\"one\"]}, {\"title\": \"\", \"text\": \"q?\", \"options\": [\"one\", \"two\"]}]}")
+        XCTAssertEqual(posts.count, 2)
+        XCTAssertEqual(posts.last?.options, ["one", "two"])
+        XCTAssertTrue(RealGramAutopilotConfig.parse("sorry").isEmpty)
+    }
+}

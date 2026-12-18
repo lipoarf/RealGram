@@ -303,6 +303,10 @@ final class AuthorizedApplicationContext {
         // RealGram: the auto-reply watches its chats' newest messages itself, so muted chats are answered too.
         RealGramAIVoice.transcriber = realGramTranscribeVoice
         RealGramAIAutoReply.shared.watch(context: context)
+        RealGramChannelAutopilot.shared.watch(context: context)
+        RealGramUpdateManager.shared.start(context: context, present: { [weak self] controller in
+            self?.rootController.pushViewController(controller)
+        })
 
         let engine = context.engine
         self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages

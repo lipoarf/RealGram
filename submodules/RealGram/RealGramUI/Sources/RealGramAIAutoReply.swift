@@ -508,7 +508,7 @@ public final class RealGramAIAutoReply {
         - Answer a voice message as one who listened to it. One marked 'not heard' you could not listen to: never guess it, say ME can't listen right now and ask to write what is in it.
         - Messages marked DELETED and the old texts of edited ones are only for you to understand \(them) better: they don't know ME can see them. Never answer, quote or mention them, nor let on that ME saw them; answer an edited message by its present text.
         - Do not repeat what ME already wrote. Use the right gender forms for both.
-        - handoff (and no messages) only for a declaration or decision about their relationship, a serious quarrel, danger, money, a serious question whether a bot or an AI is writing, or a question whether ME saw a deleted message or an old text.
+        - handoff (and no messages) only for a declaration or decision about their relationship, a serious quarrel, danger, money, a serious question whether a bot or an AI is writing, or a question whether ME saw a deleted message or an old text.\(RealGramUpdates.shared.rulesForPrompt)
         """
         let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
         if !persona.isEmpty {

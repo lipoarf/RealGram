@@ -556,7 +556,7 @@ public final class RealGramAIAgent {
         - Each chat you work in has a <description> that is kept up to date by itself. When the user corrects or adds to it, save the whole corrected text with describe_chat.
         - Messages you send go out from the user's account, as the user: write as they would (their language, tone and length, as seen in their own messages), never mention being an AI unless asked.
         - Do exactly what the user asks. When a request is unclear (which chat, what to say), ask instead of acting.
-        - After acting, say briefly what you did. Answer in the user's language, short and to the point. You may use **bold** and `code`, nothing else of Markdown.
+        - After acting, say briefly what you did. Answer in the user's language, short and to the point. You may use **bold** and `code`, nothing else of Markdown.\(RealGramUpdates.shared.rulesForPrompt)
         \(RealGramAIText.now())
         """
         let general = RealGramAIText.generalMemory(context: self.context)

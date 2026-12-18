@@ -91,6 +91,8 @@ public enum RealGramIcons {
     public static let designSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("paintbrush.fill", colors: [UIColor(red: 0.2, green: 0.72, blue: 0.98, alpha: 1.0), UIColor(red: 0.12, green: 0.48, blue: 0.9, alpha: 1.0)], pointSize: 15.0)
     public static let bellSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("bell.badge.fill", colors: [UIColor(red: 1.0, green: 0.36, blue: 0.36, alpha: 1.0), UIColor(red: 0.9, green: 0.22, blue: 0.3, alpha: 1.0)], pointSize: 15.0)
     public static let shieldSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("lock.open.fill", colors: [UIColor(red: 0.3, green: 0.78, blue: 0.9, alpha: 1.0), UIColor(red: 0.15, green: 0.55, blue: 0.75, alpha: 1.0)], pointSize: 15.0)
+    public static let autopilotSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("megaphone.fill", colors: RealGramIcons.aiColors, pointSize: 14.0)
+    public static let updatesSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("arrow.down.circle.fill", colors: RealGramIcons.violet, pointSize: 15.0)
     public static let themesSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("paintpalette.fill", colors: RealGramIcons.violet, pointSize: 15.0)
     public static let chatSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("bubble.left.and.bubble.right.fill", colors: [UIColor(red: 0.36, green: 0.8, blue: 0.5, alpha: 1.0), UIColor(red: 0.16, green: 0.62, blue: 0.4, alpha: 1.0)], pointSize: 13.0)
     public static let chatListSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("list.bullet", colors: [UIColor(red: 1.0, green: 0.7, blue: 0.25, alpha: 1.0), UIColor(red: 0.95, green: 0.5, blue: 0.1, alpha: 1.0)], pointSize: 15.0)

@@ -16,6 +16,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 BUILD_REPO = "lipoarf/RealGram"
 UPDATES_REPO = "lipoarf/RealGram-updates"
@@ -28,6 +29,19 @@ def gh(*args, check=True, stdin=None):
     if check and result.returncode != 0:
         sys.exit(f"gh {' '.join(args[:3])}: {result.stderr.decode('utf-8', 'replace').strip()}")
     return result.stdout.decode("utf-8") if result.returncode == 0 else None
+
+
+def compress(source, target):
+    """The build's ipa is a zip with nothing compressed, three times the size it needs."""
+    with zipfile.ZipFile(source) as old:
+        with zipfile.ZipFile(target, "w") as new:
+            for item in old.infolist():
+                data = old.read(item.filename)
+                item.compress_type = zipfile.ZIP_DEFLATED
+                new.writestr(item, data, compresslevel=6)
+        with zipfile.ZipFile(target) as new:
+            if new.testzip() is not None or new.namelist() != old.namelist():
+                sys.exit("The compressed ipa is damaged")
 
 
 def main():
@@ -53,8 +67,8 @@ def main():
         with tempfile.TemporaryDirectory() as folder:
             print("Downloading the build…")
             gh("run", "download", sys.argv[1], "-R", BUILD_REPO, "-n", "RealGram-ipa", "-D", folder)
-            ipa = pathlib.Path(folder) / "RealGram.ipa"
-            ipa = ipa.rename(ipa.with_name(name))
+            ipa = pathlib.Path(folder) / name
+            compress(pathlib.Path(folder) / "RealGram.ipa", ipa)
             size = ipa.stat().st_size
             notes = f"## {newest['title']}\n\n" + "\n".join(f"- **{item['title']}.** {item['text']}" for item in newest["items"])
             print(f"Publishing {tag} ({size // 1024 // 1024} MB)…")

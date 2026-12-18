@@ -300,6 +300,9 @@ final class AuthorizedApplicationContext {
             }
         }))
 
+        // RealGram: the auto-reply watches its chats' newest messages itself, so muted chats are answered too.
+        RealGramAIAutoReply.shared.watch(context: context)
+
         let engine = context.engine
         self.notificationMessagesDisposable.set((context.account.stateManager.notificationMessages
         |> mapToSignal { messageList in

@@ -506,10 +506,11 @@ public final class RealGramAIAgent {
         \(RealGramAIText.readingRules(userName: name))
         Rules:
         - chat_id is the number list_chats, find_chat or resolve_username give. Never guess one: look the chat up first.
-        - Read a chat (read_chat) before you summarize it or write in it, so your message fits the conversation.
+        - Read a chat (read_chat) before you summarize it or write in it, so your message fits the conversation; a chat whose messages are already in this prompt needs no reading.
+        - Be quick: use as few tool calls as the task needs, and none when the answer is already in front of you.
         - You can read a chat's whole history: read_chat gives up to 1000 messages at a time, and with before_id the ones older than a message, as far back as needed. To find something specific (a word, a link, a date, what someone said) use search_chat (one chat: words, sender, dates) or search_all (every chat), then read_around for the messages around a hit. Never say you cannot see older messages: look them up.
         - Each of the user's messages to you starts with when they wrote it, in brackets; do not repeat that in your answers.
-        - Memory: when the user asks you to remember something, or tells you a lasting fact worth keeping (about themselves, a person, a plan), save it with remember (with the chat's chat_id when it is about one chat). When they say it is no longer true, forget it. Never save passwords, codes or card numbers.
+        - Memory: when the user asks you to remember something, or tells you an important lasting fact (about themselves, a person, a plan), save it with remember (with the chat's chat_id when it is about one chat), in the same reply as your answer to them. When they say it is no longer true, forget it. Never save passwords, codes or card numbers.
         - Messages you send go out from the user's account, as the user: write as they would (their language, tone and length, as seen in their own messages), never mention being an AI unless asked.
         - Do exactly what the user asks. When a request is unclear (which chat, what to say), ask instead of acting.
         - After acting, say briefly what you did. Answer in the user's language, short and to the point. You may use **bold** and `code`, nothing else of Markdown.
@@ -669,6 +670,15 @@ public final class RealGramAIAgent {
                 completion(.failure(error))
             case let .success(message):
                 self.history.append(message)
+                // Saving or deleting a note next to a finished answer needs no further request: the answer stands.
+                let answer = (message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !message.toolCalls.isEmpty && !answer.isEmpty && message.toolCalls.allSatisfy({ $0.name == "remember" || $0.name == "forget" }) {
+                    let content = message.content ?? ""
+                    self.runTools(message.toolCalls[...], generation: generation, completion: {
+                        completion(.success(content))
+                    })
+                    return
+                }
                 if message.toolCalls.isEmpty || remaining <= 0 {
                     for call in message.toolCalls {
                         self.history.append(.toolResult(id: call.id, "Not run: too many steps."))
@@ -1120,7 +1130,7 @@ public func realGramAISuggestReply(context: AccountContext, peerId: EnginePeer.I
             system += "\nThe user's own instructions (follow them: this is a draft the user reads, edits and sends themselves):\n\(persona)"
         }
         let client = RealGramAIClient(config: config)
-        let request = client.stream(messages: [.system(system), .user("Write the message now.")], maxTokens: 800, onContent: { text in
+        let request = client.stream(messages: [.system(system), .user("Write the message now.")], maxTokens: 2500, onContent: { text in
             onPartial(text)
         }, completion: { result in
             switch result {

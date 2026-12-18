@@ -39,8 +39,8 @@ public struct RealGramChatSummary {
 }
 
 public extension TelegramEngine.Messages {
-    /// RealGram: a chat's last `limit` messages, oldest first. Missing ones are fetched from the server; after 15 s
-    /// whatever is stored is given.
+    /// RealGram: a chat's last `limit` messages, oldest first. When that many are stored they are given at once;
+    /// otherwise the missing ones are fetched from the server, and after 6 s whatever is stored is given.
     func realGramRecentMessages(peerId: EnginePeer.Id, limit: Int) -> Signal<[EngineMessage], NoError> {
         let account = self.account
         let stored: Signal<[EngineMessage], NoError> = account.postbox.transaction { transaction -> [EngineMessage] in
@@ -63,12 +63,19 @@ public extension TelegramEngine.Messages {
         |> map { view -> [EngineMessage] in
             return view.0.entries.map { EngineMessage($0.message) }
         }
-        return loaded
-        |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
+        return stored
+        |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+            // Waiting for the server's history only pays when the stored messages are too few.
+            if messages.count >= limit {
+                return .single(messages)
+            }
+            return loaded
+            |> timeout(6.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(messages))
+        }
     }
 
     /// RealGram: up to `count` messages of a chat around `messageId` (it included), oldest first. Missing ones are
-    /// fetched from the server; after 15 s whatever is stored is given. Empty when the message is not stored.
+    /// fetched from the server; after 6 s whatever is stored is given. Empty when the message is not stored.
     func realGramMessagesAround(messageId: EngineMessage.Id, count: Int) -> Signal<[EngineMessage], NoError> {
         let account = self.account
         return account.postbox.transaction { transaction -> MessageIndex? in
@@ -98,7 +105,7 @@ public extension TelegramEngine.Messages {
             |> map { view -> [EngineMessage] in
                 return view.0.entries.map { EngineMessage($0.message) }
             }
-            |> timeout(15.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
+            |> timeout(6.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
         }
     }
 

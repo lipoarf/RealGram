@@ -527,11 +527,15 @@ public final class RealGramAIClient {
         self.config = config
     }
 
-    /// Text without a model's reasoning block (`<think>…</think>`).
+    /// Text without a model's reasoning block (`<think>…</think>`), also one still open (a stream in progress, or an
+    /// answer cut off by its token limit), which is never part of the answer.
     public static func cleanText(_ text: String) -> String {
         var result = text
         while let start = result.range(of: "<think>"), let end = result.range(of: "</think>", range: start.upperBound ..< result.endIndex) {
             result.removeSubrange(start.lowerBound ..< end.upperBound)
+        }
+        if let start = result.range(of: "<think>") {
+            result.removeSubrange(start.lowerBound ..< result.endIndex)
         }
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }

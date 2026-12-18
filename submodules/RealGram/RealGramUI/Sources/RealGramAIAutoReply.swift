@@ -80,8 +80,8 @@ func realGramParseReplyParts(_ raw: String) -> [RealGramAIReplyPart] {
 ///   messages, replying to a particular message where that helps;
 /// - it "types" each message for a time that fits its length, with the typing status on;
 /// - a new message from them while it thinks or types stops it, and it answers again with everything in view.
-/// New messages come from the account's notification stream, in the foreground and, while RealGram stays alive in the
-/// background, there too.
+/// New messages come from each auto-reply chat's newest message (`watch`), muted chats included, and from the account's
+/// notification stream, in the foreground and, while RealGram stays alive in the background, there too.
 public final class RealGramAIAutoReply {
     public static let shared = RealGramAIAutoReply()
 
@@ -97,19 +97,105 @@ public final class RealGramAIAutoReply {
         var isOtherTyping = false
         var waitingSince: Double = 0.0
         var isTypingShown = false
+        /// The newest message the auto-reply has seen: each message starts it once, whichever way it came.
+        var lastSeenId: Int32 = 0
+        /// After a handoff the user answers: the auto-reply keeps out of the chat until then.
+        var pausedUntil: Double = 0.0
         /// The user's style in this chat, measured at most once an hour.
         var style: RealGramAIStyle?
         var styleMeasuredAt: Double = 0.0
     }
 
+    /// One account's auto-reply chats, watched for their newest message.
+    private final class AccountWatch {
+        weak var context: AccountContext?
+        var settingsDisposable: RealGramDisposable?
+        let messagesDisposable = MetaDisposable()
+        var peerIds = Set<EnginePeer.Id>()
+
+        init(context: AccountContext) {
+            self.context = context
+        }
+
+        func stop() {
+            self.settingsDisposable?.dispose()
+            self.messagesDisposable.dispose()
+        }
+    }
+
     private var chats: [Key: ChatState] = [:]
+    private var watches: [EnginePeer.Id: AccountWatch] = [:]
+    /// What the auto-reply last did, per account, for AI Settings.
+    private var statuses: [EnginePeer.Id: String] = [:]
+
+    /// A message older than this is not answered (one that arrives after a long time offline, or the last message of
+    /// a chat whose auto-reply was just turned on).
+    private static let freshness: Int32 = 10 * 60
 
     private init() {
+    }
+
+    /// What the auto-reply last did for the account (when, in which chat, and what), if anything since launch.
+    public func lastStatus(accountPeerId: Int64) -> String? {
+        return self.statuses[EnginePeer.Id(accountPeerId)]
+    }
+
+    private func report(context: AccountContext, key: Key, chat: String?, _ russian: String, _ english: String) {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        var text = formatter.string(from: Date())
+        if let chat {
+            text += " «\(chat)»"
+        }
+        text += ": " + RealGramStrings.t(presentationData, russian, english)
+        self.statuses[key.accountPeerId] = text
+    }
+
+    /// Watches the newest message of every chat the account's auto-reply is on for, so a muted chat, whose messages
+    /// never reach the notification stream, is answered too. Call it once per account context; a later context of the
+    /// same account replaces the earlier one.
+    public func watch(context: AccountContext) {
+        let accountPeerId = context.account.peerId
+        if let existing = self.watches[accountPeerId], existing.context === context {
+            return
+        }
+        self.watches[accountPeerId]?.stop()
+        let watch = AccountWatch(context: context)
+        self.watches[accountPeerId] = watch
+        watch.settingsDisposable = RealGramAISettings.shared.observe { [weak self, weak watch] _ in
+            DispatchQueue.main.async {
+                self?.updateWatch(watch)
+            }
+        }
+    }
+
+    private func updateWatch(_ watch: AccountWatch?) {
+        guard let watch, let context = watch.context else {
+            return
+        }
+        let peerIds = Set(RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
+        if peerIds == watch.peerIds {
+            return
+        }
+        watch.peerIds = peerIds
+        if peerIds.isEmpty {
+            watch.messagesDisposable.set(nil)
+            return
+        }
+        watch.messagesDisposable.set((context.engine.data.subscribe(EngineDataMap(peerIds.map { TelegramEngine.EngineData.Item.Messages.TopMessage(id: $0) }))
+        |> deliverOnMainQueue).startStrict(next: { [weak self, weak context] messages in
+            guard let self, let context else {
+                return
+            }
+            self.handle(context: context, messages: messages.values.compactMap { $0 })
+        }))
     }
 
     /// New incoming messages of `context`'s account (any chats; the ones without auto-reply are skipped).
     public func handle(context: AccountContext, messages: [EngineMessage]) {
         let accountPeerId = context.account.peerId
+        let now = Int32(Date().timeIntervalSince1970)
         var keys = Set<Key>()
         for message in messages {
             guard message.flags.contains(.Incoming), message.id.namespace == Namespaces.Message.Cloud, message.id.peerId.namespace == Namespaces.Peer.CloudUser else {
@@ -124,7 +210,16 @@ public final class RealGramAIAutoReply {
             guard RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: accountPeerId.toInt64(), peerId: message.id.peerId.toInt64()) else {
                 continue
             }
-            keys.insert(Key(accountPeerId: accountPeerId, peerId: message.id.peerId))
+            if now - message.timestamp > RealGramAIAutoReply.freshness {
+                continue
+            }
+            let key = Key(accountPeerId: accountPeerId, peerId: message.id.peerId)
+            let state = self.state(context: context, key: key)
+            if message.id.id <= state.lastSeenId {
+                continue
+            }
+            state.lastSeenId = message.id.id
+            keys.insert(key)
         }
         for key in keys {
             self.restart(context: context, key: key)
@@ -190,7 +285,7 @@ public final class RealGramAIAutoReply {
         }
         let accountPeerId = key.accountPeerId.toInt64()
         let peerId = key.peerId.toInt64()
-        return RealGramAIHistory.searchChat(context: context, peerId: key.peerId, query: "", fromId: key.accountPeerId, minDate: nil, maxDate: nil, limit: 300)
+        return RealGramAIHistory.searchChat(context: context, peerId: key.peerId, query: "", fromId: key.accountPeerId, minDate: nil, maxDate: nil, limit: 200)
         |> deliverOnMainQueue
         |> map { [weak state] own -> RealGramAIStyle in
             // What the auto-reply wrote is not the user's style.
@@ -205,14 +300,22 @@ public final class RealGramAIAutoReply {
 
     private func answer(context: AccountContext, key: Key, generation: Int) {
         let config = RealGramAISettings.shared.config
-        guard config.isReady, let state = self.chats[key] else {
+        guard let state = self.chats[key] else {
+            return
+        }
+        guard config.isReady else {
+            self.report(context: context, key: key, chat: nil, "не ответил: ИИ не настроен (ключ API в настройках ИИ)", "did not answer: the AI is not set up (API key in AI Settings)")
+            return
+        }
+        if CFAbsoluteTimeGetCurrent() < state.pausedUntil {
+            self.report(context: context, key: key, chat: nil, "не ответил: ждёт вашего ответа после передачи чата", "did not answer: waiting for your own reply after a handoff")
             return
         }
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let accountPeerId = key.accountPeerId.toInt64()
         let peerId = key.peerId.toInt64()
 
-        let messagesSignal = context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: min(config.contextMessageCount, 150)) |> take(1)
+        let messagesSignal = context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: min(config.contextMessageCount, 100)) |> take(1)
         let signal = combineLatest(
             messagesSignal |> deliverOnMainQueue |> mapToSignal { [weak self, weak state] messages -> Signal<([EngineMessage], RealGramAIStyle), NoError> in
                 guard let self, let state else {
@@ -234,12 +337,15 @@ public final class RealGramAIAutoReply {
             }
             let messages = messagesAndStyle.0
             let style = messagesAndStyle.1
+            let them = chatPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the other person"
             // The user answered meanwhile: nothing to say.
             guard let last = messages.last, last.flags.contains(.Incoming) else {
+                self.report(context: context, key: key, chat: them, "не ответил: последнее сообщение уже ваше", "did not answer: the last message is already yours")
                 return
             }
-            // The user is in this conversation themselves (wrote by hand in the last 15 minutes): keep out of it.
-            if let lastOwn = messages.last(where: { !$0.flags.contains(.Incoming) }), Int32(Date().timeIntervalSince1970) - lastOwn.timestamp < 15 * 60, !RealGramAIAutoReplyLog.shared.contains(accountPeerId: accountPeerId, peerId: peerId, text: lastOwn.text) {
+            // The user is in this conversation themselves (wrote by hand in the last 5 minutes): keep out of it.
+            if let lastOwn = messages.last(where: { !$0.flags.contains(.Incoming) }), Int32(Date().timeIntervalSince1970) - lastOwn.timestamp < 5 * 60, !RealGramAIAutoReplyLog.shared.contains(accountPeerId: accountPeerId, peerId: peerId, text: lastOwn.text) {
+                self.report(context: context, key: key, chat: them, "не ответил: вы сами писали в этот чат меньше 5 минут назад", "did not answer: you wrote in this chat yourself less than 5 minutes ago")
                 return
             }
             // What they wrote since the user's last message: the messages to answer.
@@ -255,7 +361,6 @@ public final class RealGramAIAutoReply {
             let recentOwn = Set(messages.suffix(60).filter { !$0.flags.contains(.Incoming) }.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
 
             let me = accountPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the user"
-            let them = chatPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the other person"
             let transcript = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
             let labels = RealGramAIText.Labels(context: context, messages: messages, presentationData: presentationData)
             let unansweredList = unanswered.map { RealGramAIText.line(context: context, message: $0, presentationData: presentationData, labels: labels) }.joined(separator: "\n")
@@ -282,7 +387,8 @@ public final class RealGramAIAutoReply {
             - Fewer messages is better: one when one is enough, at most \(style.maxParts).
             - When \(them) asked several things, or you answer something that is not their last message, set reply_to to the id of the message you answer; otherwise null.
             - If nothing needs an answer (a goodbye already answered, a sticker, "ок", a laugh), send nothing.
-            Hand the chat back to \(me) (handoff) instead of answering when it needs \(me) themselves: a declaration or a decision about feelings or the relationship between them, a quarrel, someone in real danger or crisis, a question only \(me) can answer truthfully, a meeting, a promise, money. Ordinary sadness or worry is not a reason: support them. On a handoff send nothing and give the reason.
+            - An invitation to meet, a request for a promise, or a question only \(me) can answer truthfully: answer warmly but without committing or inventing (show interest, say you will sort it out a bit later, ask back), and keep talking.
+            Hand the chat back to \(me) (handoff) only when it truly needs \(me) themselves: a declaration or a decision about feelings or the relationship between them, a real quarrel, someone in danger or crisis, money. Ordinary sadness or worry is not a reason: support them. On a handoff send nothing and give the reason. Handoffs are rare: in a normal conversation always answer.
             Output only JSON, nothing else: {"messages": [{"text": "message", "reply_to": 123 or null}, ...], "handoff": null or "why \(me) should answer, in \(me)'s language, one short sentence"}
             """
             let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -291,12 +397,17 @@ public final class RealGramAIAutoReply {
             }
 
             let client = RealGramAIClient(config: config)
-            let request = client.stream(messages: [.system(system), .user("Decide and answer now.")], maxTokens: 900, onContent: { _ in
+            let request = client.stream(messages: [.system(system), .user("Decide and answer now.")], maxTokens: 3000, onContent: { _ in
             }, completion: { [weak self] result in
                 guard let self, let state = self.chats[key], state.generation == generation else {
                     return
                 }
-                guard case let .success(message) = result else {
+                let message: RealGramAIMessage
+                switch result {
+                case let .success(value):
+                    message = value
+                case let .failure(error):
+                    self.report(context: context, key: key, chat: them, "ошибка ИИ: \(error.text)", "AI error: \(error.text)")
                     return
                 }
                 let plan = realGramParseReplyPlan(message.content ?? "")
@@ -328,7 +439,13 @@ public final class RealGramAIAutoReply {
                 }
                 if let reason = plan.handoff {
                     self.handOff(context: context, key: key, chatTitle: them, reason: reason)
+                    return
                 }
+                if parts.isEmpty {
+                    self.report(context: context, key: key, chat: them, "решил, что отвечать не нужно", "decided nothing needs an answer")
+                    return
+                }
+                self.report(context: context, key: key, chat: them, "ответил (\(parts.count) сообщ.)", "answered (\(parts.count) message(s))")
                 // As long as the user takes to answer, on the scale of this chat (at most a minute more).
                 var delay = 0.0
                 if let replyDelay = style.medianReplyDelay {
@@ -345,11 +462,13 @@ public final class RealGramAIAutoReply {
         }))
     }
 
-    /// The conversation needs the user: auto-reply goes off in this chat, and a notification says why.
+    /// The conversation needs the user: the auto-reply keeps out of this chat for 30 minutes and stays on after that
+    /// (a message the user writes there by hand keeps it out 5 more minutes), and a notification says why.
     private func handOff(context: AccountContext, key: Key, chatTitle: String, reason: String) {
-        RealGramAISettings.shared.setAutoReply(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64(), enabled: false)
+        self.chats[key]?.pausedUntil = CFAbsoluteTimeGetCurrent() + 30.0 * 60.0
+        self.report(context: context, key: key, chat: chatTitle, "передал чат вам на 30 минут: \(reason)", "handed the chat to you for 30 minutes: \(reason)")
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        RealGramLocalNotifications.postNotice(context: context, peerId: key.peerId, title: RealGramStrings.t(presentationData, "ИИ передал вам чат «\(chatTitle)»", "The AI handed «\(chatTitle)» back to you"), body: reason + RealGramStrings.t(presentationData, " Автоответ в этом чате выключен.", " Auto-reply is off in this chat."))
+        RealGramLocalNotifications.postNotice(context: context, peerId: key.peerId, title: RealGramStrings.t(presentationData, "ИИ передал вам чат «\(chatTitle)»", "The AI handed «\(chatTitle)» back to you"), body: reason + RealGramStrings.t(presentationData, " Автоответ здесь молчит 30 минут, потом продолжит.", " Auto-reply stays quiet here for 30 minutes, then goes on."))
     }
 
     /// Sends the parts one by one: "typing" for a time that fits each, a short pause between them. A new message from

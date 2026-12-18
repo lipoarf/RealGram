@@ -191,7 +191,7 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     }
 }
 
-private func realGramAISettingsEntries(presentationData: PresentationData, config: RealGramAIConfig, autoReplyCount: Int, memoryCount: Int) -> [RealGramAISettingsEntry] {
+private func realGramAISettingsEntries(presentationData: PresentationData, config: RealGramAIConfig, autoReplyCount: Int, memoryCount: Int, autoReplyStatus: String?) -> [RealGramAISettingsEntry] {
     let t: (String, String) -> String = { russian, english in
         return RealGramStrings.t(presentationData, russian, english)
     }
@@ -237,7 +237,11 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
     if autoReplyCount > 0 {
         entries.append(.disableAutoReplies(t("Выключить автоответ везде (\(autoReplyCount))", "Turn Auto-Reply Off Everywhere (\(autoReplyCount))")))
     }
-    entries.append(.autoReplyFooter(t("Автоответ включается для личного чата: профиль ▸ «…» ▸ «ИИ-автоответ», или попросите ассистента. В фоне работает, пока включены «Уведомления без push».", "Auto-reply is turned on per private chat: profile ▸ … ▸ AI Auto-Reply, or ask the assistant. In the background it works while Notifications Without Push is on.")))
+    var autoReplyFooter = t("Автоответ включается для личного чата: профиль ▸ «…» ▸ «ИИ-автоответ», или попросите ассистента. Работает и в чатах без звука. В фоне работает, пока включены «Уведомления без push».", "Auto-reply is turned on per private chat: profile ▸ … ▸ AI Auto-Reply, or ask the assistant. Muted chats are answered too. In the background it works while Notifications Without Push is on.")
+    if let status = autoReplyStatus {
+        autoReplyFooter += "\n\n" + t("Последнее: ", "Last: ") + status
+    }
+    entries.append(.autoReplyFooter(autoReplyFooter))
     return entries
 }
 
@@ -284,7 +288,7 @@ public func realGramAISettingsController(context: AccountContext) -> ViewControl
         let title = RealGramStrings.t(presentationData, "Настройки ИИ", "AI Settings")
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let count = RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId).count
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramAISettingsEntries(presentationData: presentationData, config: config, autoReplyCount: count, memoryCount: RealGramAIMemory.shared.count(accountPeerId: accountPeerId)), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramAISettingsEntries(presentationData: presentationData, config: config, autoReplyCount: count, memoryCount: RealGramAIMemory.shared.count(accountPeerId: accountPeerId), autoReplyStatus: RealGramAIAutoReply.shared.lastStatus(accountPeerId: accountPeerId)), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

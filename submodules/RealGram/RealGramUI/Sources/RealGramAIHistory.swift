@@ -4,6 +4,14 @@ import TelegramCore
 import AccountContext
 import RealGramCore
 
+extension EngineMessage {
+    /// Set on RealGram's kept copy of a message someone deleted. The copy has a local id of its own, which may be the
+    /// same number as some other message's: the AI is only ever told the id the message had.
+    var realGramDeleted: RealGramDeletedMessageAttribute? {
+        return self._asMessage().realGramDeletedAttribute
+    }
+}
+
 /// How the AI reads chats past what is on screen: any number of a chat's messages, messages before one it has seen,
 /// and searches by words, sender and date, in one chat or in all of them. Every signal gives messages oldest first and
 /// completes; the server is asked page by page (100 messages a page), each page given up after 20 s.
@@ -12,8 +20,28 @@ enum RealGramAIHistory {
     private static let viewLimit = 200
     private static let pageSize: Int32 = 100
 
-    /// A chat's last `limit` messages.
+    /// `messages` with the kept copies of the ones deleted among them, each at its place in time and in place of its
+    /// original; with `toNewest` also of those after the last one.
+    static func withDeleted(context: AccountContext, peerId: EnginePeer.Id, messages: [EngineMessage], toNewest: Bool) -> Signal<[EngineMessage], NoError> {
+        return context.engine.messages.realGramDeletedMessages(peerId: peerId, limit: 500)
+        |> map { copies -> [EngineMessage] in
+            let first = messages.first?.timestamp ?? 0
+            let last = toNewest ? Int32.max : (messages.last?.timestamp ?? 0)
+            let deleted = copies.map { EngineMessage($0) }.filter { $0.timestamp >= first && $0.timestamp <= last }
+            let originalIds = Set(deleted.compactMap { $0.realGramDeleted?.originalId })
+            return RealGramAIHistory.merged(messages.filter { $0.realGramDeleted == nil && !originalIds.contains($0.id) } + deleted)
+        }
+    }
+
+    /// A chat's last `limit` messages, the kept copies of deleted ones among them.
     static func recent(context: AccountContext, peerId: EnginePeer.Id, limit: Int) -> Signal<[EngineMessage], NoError> {
+        return RealGramAIHistory.recentStored(context: context, peerId: peerId, limit: limit)
+        |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+            return RealGramAIHistory.withDeleted(context: context, peerId: peerId, messages: messages, toNewest: true)
+        }
+    }
+
+    private static func recentStored(context: AccountContext, peerId: EnginePeer.Id, limit: Int) -> Signal<[EngineMessage], NoError> {
         let first = context.engine.messages.realGramRecentMessages(peerId: peerId, limit: min(limit, RealGramAIHistory.viewLimit))
         |> take(1)
         if limit <= RealGramAIHistory.viewLimit {
@@ -31,8 +59,18 @@ enum RealGramAIHistory {
         }
     }
 
-    /// Up to `limit` messages of a chat older than its message `beforeId`.
+    /// Up to `limit` messages of a chat older than its message `beforeId`, the kept copies of deleted ones among them.
     static func before(context: AccountContext, peerId: EnginePeer.Id, beforeId: Int32, limit: Int) -> Signal<[EngineMessage], NoError> {
+        return RealGramAIHistory.beforeStored(context: context, peerId: peerId, beforeId: beforeId, limit: limit)
+        |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+            if messages.isEmpty {
+                return .single([])
+            }
+            return RealGramAIHistory.withDeleted(context: context, peerId: peerId, messages: messages, toNewest: false)
+        }
+    }
+
+    private static func beforeStored(context: AccountContext, peerId: EnginePeer.Id, beforeId: Int32, limit: Int) -> Signal<[EngineMessage], NoError> {
         let messageId = EngineMessage.Id(peerId: peerId, namespace: Namespaces.Message.Cloud, id: beforeId)
         return context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId))
         |> take(1)

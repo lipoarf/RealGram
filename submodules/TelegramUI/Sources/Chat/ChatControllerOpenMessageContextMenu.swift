@@ -74,7 +74,7 @@ extension ChatControllerImpl {
                 }
                 
                 if allowedReactions != nil, case let .customChatContents(customChatContents) = self.presentationInterfaceState.subject {
-                    if case let .hashTagSearch(publicPosts) = customChatContents.kind, publicPosts {
+                    if case let .hashTagSearch(publicPosts) = customChatContents.kind, publicPosts || customChatContents is RealGramTitledChatContents {
                         allowedReactions = nil
                     }
                 }

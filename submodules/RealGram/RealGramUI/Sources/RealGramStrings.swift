@@ -28,7 +28,6 @@ public struct RealGramStringsTable {
     public let bypassCopyProtection: String
     public let protectionFooter: String
     public let editHistory: String
-    public let editHistoryCurrent: String
     public let deletedMessages: String
     public let deletedMessagesEmpty: String
     public let copyPeerId: String
@@ -75,7 +74,6 @@ public enum RealGramStrings {
         bypassCopyProtection: "Сохранять и пересылать из защищённых",
         protectionFooter: "В каналах и чатах с запретом копирования можно копировать текст, сохранять фото и видео и пересылать. Пересылка уходит копией: медиа сначала скачивается и загружается заново.",
         editHistory: "История правок",
-        editHistoryCurrent: "сейчас",
         deletedMessages: "Удалённые сообщения",
         deletedMessagesEmpty: "В этом чате пока нет сохранённых удалённых сообщений",
         copyPeerId: "Копировать ID",
@@ -107,7 +105,6 @@ public enum RealGramStrings {
         bypassCopyProtection: "Save and Forward from Protected Chats",
         protectionFooter: "In channels and chats that restrict saving content you can copy text, save photos and videos, and forward. A forward goes out as a copy: its media is downloaded and uploaded again.",
         editHistory: "Edit History",
-        editHistoryCurrent: "now",
         deletedMessages: "Deleted Messages",
         deletedMessagesEmpty: "No deleted messages kept in this chat yet",
         copyPeerId: "Copy ID",

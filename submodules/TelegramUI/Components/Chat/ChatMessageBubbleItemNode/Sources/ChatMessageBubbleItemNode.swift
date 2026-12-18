@@ -2087,7 +2087,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         var needsSummarizeButton = false
     
         if incoming, case let .customChatContents(contents) = item.associatedData.subject, case .hashTagSearch = contents.kind {
-            needsShareButton = true
+            // RealGram: no button to a message that is not in the chat (an earlier version of one).
+            needsShareButton = (contents as? RealGramTitledChatContents)?.realGramShowsStoredMessages ?? true
         } else if case .pinnedMessages = item.associatedData.subject {
             needsShareButton = true
             for media in item.message.media {

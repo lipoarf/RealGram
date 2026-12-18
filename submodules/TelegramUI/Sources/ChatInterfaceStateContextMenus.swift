@@ -161,7 +161,8 @@ private func canViewReadStats(message: EngineRawMessage, participantCount: Int?,
 
 func canReplyInChat(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, accountPeerId: EnginePeer.Id) -> Bool {
     if case let .customChatContents(contents) = chatPresentationInterfaceState.subject, case .hashTagSearch = contents.kind {
-        return true
+        // RealGram: deleted messages and earlier versions are not there to be answered.
+        return !(contents is RealGramTitledChatContents)
     }
     if case .customChatContents = chatPresentationInterfaceState.chatLocation {
         return true
@@ -503,6 +504,18 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         if message.id.namespace == Namespaces.Message.Local && message.attributes.contains(where: { $0 is TypingDraftMessageAttribute }) {
             return .single(ContextController.Items(content: .list([])))
         }
+    }
+    // RealGram: a message's earlier versions are not messages of the chat; their text can be copied.
+    if case let .customChatContents(contents) = chatPresentationInterfaceState.subject, let titledContents = contents as? RealGramTitledChatContents, !titledContents.realGramShowsStoredMessages {
+        guard let text = messages.first?.text, !text.isEmpty else {
+            return .single(ContextController.Items(content: .list([])))
+        }
+        return .single(ContextController.Items(content: .list([.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            UIPasteboard.general.string = text
+            f(.default)
+        }))])))
     }
     if let message = messages.first, message.activeEphemeralReplacementMessage != nil {
         return ephemeralReplacementContextMenuItems(chatPresentationInterfaceState: chatPresentationInterfaceState, context: context, message: message, controllerInteraction: controllerInteraction, interfaceInteraction: interfaceInteraction)
@@ -1211,12 +1224,12 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
 
         // RealGram: earlier versions of an edited message.
-        if messages.count == 1, let editedTime = message.editedTime, realGramHasEditHistory(context: context, messageId: message.id) {
+        if messages.count == 1, realGramHasEditHistory(context: context, messageId: message.realGramDeletedAttribute?.originalId ?? message.id) {
             actions.append(.action(ContextMenuActionItem(text: RealGramStrings.s(context.sharedContext.currentPresentationData.with { $0 }).editHistory, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
             }, action: { _, f in
                 f(.dismissWithoutContent)
-                controllerInteraction.navigationController()?.pushViewController(realGramEditHistoryController(context: context, messageId: message.id, currentText: message.text, currentDate: editedTime))
+                controllerInteraction.navigationController()?.pushViewController(realGramEditHistoryController(context: context, message: message))
             })))
         }
 

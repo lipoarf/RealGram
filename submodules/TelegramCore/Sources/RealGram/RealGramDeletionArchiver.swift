@@ -38,7 +38,7 @@ enum RealGramDeletionArchiver {
                 continue
             }
             var attributes: [MessageAttribute] = message.attributes.filter { attribute in
-                return attribute is TextEntitiesMessageAttribute || attribute is ReplyMessageAttribute || attribute is EditedMessageAttribute || attribute is ForwardSourceInfoAttribute
+                return attribute is TextEntitiesMessageAttribute || attribute is ReplyMessageAttribute || attribute is EditedMessageAttribute || attribute is ForwardSourceInfoAttribute || attribute is AudioTranscriptionMessageAttribute
             }
             attributes.append(RealGramDeletedMessageAttribute(originalId: id, deletedAt: now))
             var globallyUniqueId: Int64 = 0

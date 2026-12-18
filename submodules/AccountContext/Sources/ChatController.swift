@@ -1429,6 +1429,15 @@ public protocol ChatCustomContentsProtocol: AnyObject {
 public protocol RealGramTitledChatContents: AnyObject {
     var realGramTitle: String { get }
     var realGramEmptyTitle: String { get }
+    /// Whether its messages are stored ones, which can be gone to, answered and deleted (the default). False for made up
+    /// ones (a message's earlier versions): their menu only copies.
+    var realGramShowsStoredMessages: Bool { get }
+}
+
+public extension RealGramTitledChatContents {
+    var realGramShowsStoredMessages: Bool {
+        return true
+    }
 }
 
 /// RealGram: the AI's chat, shown as welcome messages' custom chat (`.welcomeMessages`: an input panel whose messages

@@ -188,7 +188,7 @@ enum RealGramAIText {
             self.byPeer = byPeer
             var byId: [EngineMessage.Id: EngineMessage] = [:]
             for message in messages {
-                byId[message.id] = message
+                byId[message.realGramDeleted?.originalId ?? message.id] = message
             }
             self.byId = byId
             self.people = people
@@ -205,6 +205,29 @@ enum RealGramAIText {
         }
     }
 
+    /// A message's id as the AI is told it: the one it has in the chat; a deleted one's is the one it had.
+    static func number(_ message: EngineMessage) -> String {
+        if let deleted = message.realGramDeleted {
+            return "#\(deleted.originalId.id)"
+        }
+        return message.id.namespace == Namespaces.Message.Cloud ? "#\(message.id.id)" : "#(not sent yet)"
+    }
+
+    /// The oldest of `messages` still in the chat: where to read on from.
+    static func oldestId(_ messages: [EngineMessage]) -> Int32? {
+        return messages.first(where: { $0.id.namespace == Namespaces.Message.Cloud })?.id.id
+    }
+
+    /// That a message was edited, when, and the texts it had before (the last three kept).
+    private static func editMark(context: AccountContext, message: EngineMessage, attribute: EditedMessageAttribute) -> String? {
+        let versions = realGramEditHistoryVersions(context: context, messageId: message.realGramDeleted?.originalId ?? message.id)
+        if versions.isEmpty {
+            return attribute.isHidden ? nil : "edited"
+        }
+        let earlier = versions.suffix(3).map { "«\(RealGramAIText.snippet($0.text, 200))»" }.joined(separator: ", then ")
+        return "edited \(RealGramAIText.dateTime(attribute.date)), before that it said: \(earlier)"
+    }
+
     private static func snippet(_ text: String, _ length: Int) -> String {
         let flat = text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return flat.count > length ? String(flat.prefix(length)) + "…" : flat
@@ -219,6 +242,9 @@ enum RealGramAIText {
         let author = labels.label(message)
 
         var marks: [String] = []
+        if let deleted = message.realGramDeleted {
+            marks.append("DELETED \(RealGramAIText.dateTime(deleted.deletedAt))")
+        }
         for attribute in message.attributes {
             if let attribute = attribute as? ReplyMessageAttribute {
                 marks.append(RealGramAIText.replyMark(context: context, message: message, attribute: attribute, labels: labels, presentationData: presentationData))
@@ -231,8 +257,10 @@ enum RealGramAIText {
                     mark += ", quoting «\(RealGramAIText.snippet(quote.text, 300))»"
                 }
                 marks.append(mark)
-            } else if attribute is EditedMessageAttribute {
-                marks.append("edited")
+            } else if let attribute = attribute as? EditedMessageAttribute {
+                if let mark = RealGramAIText.editMark(context: context, message: message, attribute: attribute) {
+                    marks.append(mark)
+                }
             }
         }
         if message.tags.contains(.pinned) {
@@ -253,7 +281,7 @@ enum RealGramAIText {
             text = String(text.prefix(3000)) + "…"
         }
         let markText = marks.isEmpty ? "" : " [" + marks.joined(separator: "; ") + "]"
-        return "#\(message.id.id) [\(date)] \(author)\(markText): \(text)"
+        return "\(RealGramAIText.number(message)) [\(date)] \(author)\(markText): \(text)"
     }
 
     /// What a reply answers, spelled out: whose message (ME's, the replier's own earlier one, or someone else's), its
@@ -267,7 +295,7 @@ enum RealGramAIText {
             }
             return mark
         }
-        let target = message.associatedMessages[targetId].map { EngineMessage($0) } ?? labels.byId[targetId]
+        let target = labels.byId[targetId] ?? message.associatedMessages[targetId].map { EngineMessage($0) }
         guard let target else {
             var mark = "↩ replying to message #\(targetId.id) (not in view: read_around shows it)"
             if let quote = attribute.quote {
@@ -291,7 +319,7 @@ enum RealGramAIText {
             whose = "a message"
         }
         let text = RealGramAIText.messageText(context: context, message: target, presentationData: presentationData)
-        var mark = "↩ replying to \(whose) #\(targetId.id) «\(RealGramAIText.snippet(text, 300))»"
+        var mark = "↩ replying to \(whose) #\(targetId.id)\(target.realGramDeleted != nil ? " (since deleted)" : "") «\(RealGramAIText.snippet(text, 300))»"
         if let quote = attribute.quote, attribute.isQuote {
             mark += ", quoting only «\(RealGramAIText.snippet(quote.text, 300))»"
         }
@@ -353,8 +381,8 @@ enum RealGramAIText {
             let chat = first.peers[first.id.peerId].flatMap { EnginePeer($0) }
             lines.append(contentsOf: RealGramAIText.header(context: context, chat: chat, chatId: first.id.peerId, labels: labels, presentationData: presentationData))
         }
-        if omitted > 0, let first = kept.first {
-            lines.append("(\(omitted) older messages left out: read_chat with before_id \(first.id.id), or search_chat)")
+        if omitted > 0, let oldestId = RealGramAIText.oldestId(kept) {
+            lines.append("(\(omitted) older messages left out: read_chat with before_id \(oldestId), or search_chat)")
         }
         let calendar = Calendar.current
         var currentDay: Date?
@@ -384,7 +412,9 @@ enum RealGramAIText {
         - Inside, a line for each day ('--- Friday 18.12.2026 (today) ---'), then one line a message, oldest first: '#id [HH:mm] author [marks]: text'. Search hits carry their full date.
         - Replies: '↩ replying to ME's message #120 «…»' means the author answers what ME wrote in #120, whose text follows; 'their own earlier message' means they go on with their own thought; 'Anna's message' means they answer Anna; 'quoting only «…»' means they answer just that part. Always read a reply together with the message it answers: "yes", "no", "me too", "why" and the like mean nothing without it. A reply is not about the message just above it, but about the one it names.
         - A voice or round video message is shown as what was said in it, by speech recognition, so a word may be misheard. 'not heard' means it is not transcribed: you do not know what is in it, never guess.
-        - 'forwarded from X' means the words are X's, passed on by the author, not the author's own. 'edited' means it was changed after sending.
+        - 'forwarded from X' means the words are X's, passed on by the author, not the author's own.
+        - 'edited …, before that it said: «…»' means the author changed the message: only the text after the colon at the line's end counts now, the one in «…» is what it used to say.
+        - 'DELETED' means the message is no longer in the chat: its author took it back and does not know the user can still read it. It is not part of the conversation any more; nobody can reply to it. Never mix its text with the messages that remain. Tell the user about deleted or earlier texts when they ask, always saying that they are.
         - <memory …> holds notes saved earlier about that chat or about the user, <description …> who is who in that chat and what is going on: true unless newer messages show otherwise.
         Keeping context straight:
         - Never mix two chats: a message, a promise or a fact belongs to the chat whose block it is in, and to the person whose label it has. When you speak of something said, say who said it and when.
@@ -513,7 +543,7 @@ public final class RealGramAIAgent {
             }
         }
         var prompt = """
-        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, listen, get_chat_info, send_message, set_auto_reply, remember, forget, describe_chat.
+        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, deleted_messages, listen, get_chat_info, send_message, set_auto_reply, remember, forget, describe_chat.
         Your conversation with the user is separate from their chats: the user talks to you in plain turns; chats reach you only as <chat> blocks, in this prompt or in tool results.
         \(RealGramAIText.readingRules(userName: name))
         Rules:
@@ -589,6 +619,10 @@ public final class RealGramAIAgent {
             (name: "message_id", type: "integer", description: "The message's id (the number after #)."),
             (name: "count", type: "integer", description: "How many messages in all (default 30, at most 200).")
         ], required: ["chat_id", "message_id"]),
+        RealGramAITool(name: "deleted_messages", description: "The messages others deleted in a chat that RealGram kept, oldest first. read_chat shows them too, among the rest.", properties: [
+            (name: "chat_id", type: "string", description: "The chat."),
+            (name: "limit", type: "integer", description: "How many of the newest, 1-300, 50 by default.")
+        ], required: ["chat_id"]),
         RealGramAITool(name: "listen", description: "Listen to voice or round video messages marked 'not heard': gives what was said in them. Takes a while; only when their content matters.", properties: [
             (name: "chat_id", type: "string", description: "The chat."),
             (name: "message_ids", type: "string", description: "The messages' ids, separated by commas, at most 10.")
@@ -645,6 +679,9 @@ public final class RealGramAIAgent {
                         older = cached.filter { $0.index < firstLatest.index }
                     }
                     return Array(RealGramAIHistory.merged(older + latest).suffix(limit))
+                }
+                |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+                    return RealGramAIHistory.withDeleted(context: context, peerId: focusPeerId, messages: messages, toNewest: true)
                 }
             } else {
                 if limit > 200 {
@@ -944,8 +981,8 @@ public final class RealGramAIAgent {
                         completion(beforeId == nil ? "The chat has no messages." : "No older messages: this is the start of the chat.")
                     } else {
                         var text = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
-                        if messages.count >= limit, let first = messages.first {
-                            text += "\n(older ones: read_chat with before_id \(first.id.id))"
+                        if messages.count >= limit, let oldestId = RealGramAIText.oldestId(messages) {
+                            text += "\n(older ones: read_chat with before_id \(oldestId))"
                         }
                         completion(text)
                     }
@@ -1023,6 +1060,22 @@ public final class RealGramAIAgent {
                     }
                 }))
             })
+        case "deleted_messages":
+            let limit = min(300, max(1, RealGramAIAgent.int(arguments["limit"]) ?? 50))
+            guard let peerId = realGramPeerId(from: arguments["chat_id"]) else {
+                completion("Give the chat_id of the chat.")
+                return
+            }
+            self.say("Смотрю удалённые сообщения", "Looking at the deleted messages")
+            self.disposables.add((context.engine.messages.realGramDeletedMessages(peerId: peerId)
+            |> deliverOnMainQueue).startStrict(next: { copies in
+                let messages = copies.suffix(limit).map { EngineMessage($0) }
+                if messages.isEmpty {
+                    completion("RealGram has kept no deleted messages of this chat.")
+                } else {
+                    completion(RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData))
+                }
+            }))
         case "listen":
             var idsText = (arguments["message_ids"] as? String) ?? ""
             if idsText.isEmpty, let single = RealGramAIAgent.int(arguments["message_ids"]) {
@@ -1179,7 +1232,7 @@ public func realGramAISuggestReply(context: AccountContext, peerId: EnginePeer.I
         let transcript = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData)
         var focus = ""
         if let message {
-            focus = "\nAnswer this message (#\(message.id.id)): \(RealGramAIText.messageText(context: context, message: message, presentationData: presentationData))"
+            focus = "\nAnswer this message (\(RealGramAIText.number(message))): \(RealGramAIText.messageText(context: context, message: message, presentationData: presentationData))"
         }
         var system = """
         You write Telegram messages for \(me) in the chat «\(chatTitle)».

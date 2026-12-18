@@ -27,7 +27,8 @@ func realGramCleanReplyParts(_ parts: [RealGramAIReplyPart], messages: [EngineMe
     func normalized(_ text: String) -> String {
         return text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
-    let knownIds = Set(messages.map { $0.id.id })
+    // A deleted message's copy has a local id, which could be another message's number.
+    let knownIds = Set(messages.filter { $0.id.namespace == Namespaces.Message.Cloud }.map { $0.id.id })
     let recentOwn = Set(messages.filter { !$0.flags.contains(.Incoming) }.map { normalized($0.text) })
     var unique: [RealGramAIReplyPart] = []
     var seen = Set<String>()
@@ -432,6 +433,9 @@ public final class RealGramAIAutoReply {
         let signal = combineLatest(
             context.engine.messages.realGramRecentMessages(peerId: key.peerId, limit: 60, wait: 1.5)
             |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+                return RealGramAIHistory.withDeleted(context: context, peerId: key.peerId, messages: messages, toNewest: true)
+            }
+            |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
                 return RealGramAIVoice.listen(context: context, messages: messages, limit: 4, wait: 60.0)
             },
             context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: key.accountPeerId)),
@@ -447,7 +451,7 @@ public final class RealGramAIAutoReply {
             let them = chatPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the other person"
             let unanswered = self.unanswered(key: key, state: state, messages: messages)
             guard let last = unanswered.last else {
-                self.report(context: context, key: key, chat: them, "не ответил: последнее сообщение уже ваше", "did not answer: the last message is already yours")
+                self.report(context: context, key: key, chat: them, "не ответил: новых сообщений без ответа нет", "did not answer: nothing new to answer")
                 self.finish(context: context, key: key, state: state)
                 return
             }
@@ -459,10 +463,13 @@ public final class RealGramAIAutoReply {
     }
 
     /// The messages to answer: what came since the auto-reply's last answer (or since the last message of the user's,
-    /// when it has not answered here yet), and since the last one the user wrote by hand.
+    /// when it has not answered here yet), and since the last one the user wrote by hand. Never a deleted one.
     private func unanswered(key: Key, state: ChatState, messages: [EngineMessage]) -> [EngineMessage] {
         var result: [EngineMessage] = []
         for message in messages.reversed() {
+            if message.realGramDeleted != nil {
+                continue
+            }
             if message.flags.contains(.Incoming) {
                 if message.id.id <= state.answeredId {
                     break
@@ -499,8 +506,9 @@ public final class RealGramAIAutoReply {
         - Use only facts about ME from this chat, its description, the notes and ME's instructions. Asked about something unknown (what ME is doing, where, why), stay vague or ask back; never invent events, feelings or plans.
         - Never decide for ME: no declarations, promises, agreed meetings or money. To an invitation be warm but leave it open ("maybe", "I'll tell you later"): no "let's go", no yes, no plan. Flirt no more than ME already does.
         - Answer a voice message as one who listened to it. One marked 'not heard' you could not listen to: never guess it, say ME can't listen right now and ask to write what is in it.
+        - Messages marked DELETED and the old texts of edited ones are only for you to understand \(them) better: they don't know ME can see them. Never answer, quote or mention them, nor let on that ME saw them; answer an edited message by its present text.
         - Do not repeat what ME already wrote. Use the right gender forms for both.
-        - handoff (and no messages) only for a declaration or decision about their relationship, a serious quarrel, danger, money, or a serious question whether a bot or an AI is writing.
+        - handoff (and no messages) only for a declaration or decision about their relationship, a serious quarrel, danger, money, a serious question whether a bot or an AI is writing, or a question whether ME saw a deleted message or an old text.
         """
         let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
         if !persona.isEmpty {

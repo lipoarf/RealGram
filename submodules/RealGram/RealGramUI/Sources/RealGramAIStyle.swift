@@ -2,7 +2,7 @@ import Foundation
 import TelegramCore
 
 /// How the user really writes in a chat, measured from their own messages rather than left to the model's fancy:
-/// how long their messages are, how many they send in a row, how fast they answer, capitals, punctuation, emoji,
+/// how long their messages are, how many they send in a row, capitals, punctuation, emoji,
 /// swearing, and a set of real examples. The auto-reply writes to these numbers and keeps its bursts within them.
 struct RealGramAIStyle {
     /// Messages of theirs it was measured on.
@@ -12,8 +12,6 @@ struct RealGramAIStyle {
     /// Messages sent in a row (one burst: no more than 90 s apart, nobody else in between).
     let medianBurst: Int
     let longBurst: Int
-    /// Seconds from the other person's message to the user's answer, when they answered within 20 minutes.
-    let medianReplyDelay: Double?
     let lowercaseShare: Double
     let endPunctuationShare: Double
     let emojiShare: Double
@@ -39,7 +37,7 @@ struct RealGramAIStyle {
         return sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.8))]
     }
 
-    /// `messages`: the chat, oldest first (for bursts and reply times). `ownMessages`: more of the user's own messages,
+    /// `messages`: the chat, oldest first (for bursts). `ownMessages`: more of the user's own messages,
     /// any order (for the rest); `messages`' outgoing ones are used when it is empty.
     init(messages: [EngineMessage], ownMessages: [EngineMessage]) {
         var own = ownMessages.isEmpty ? messages.filter { !$0.flags.contains(.Incoming) } : ownMessages
@@ -53,17 +51,14 @@ struct RealGramAIStyle {
         self.longLength = RealGramAIStyle.percentile80(lengths)
 
         var bursts: [Int] = []
-        var delays: [Int] = []
         var current = 0
         var lastOutgoing: Int32?
-        var lastIncoming: Int32?
         for message in messages.sorted(by: { $0.timestamp < $1.timestamp }) {
             if message.flags.contains(.Incoming) {
                 if current > 0 {
                     bursts.append(current)
                     current = 0
                 }
-                lastIncoming = message.timestamp
                 lastOutgoing = nil
             } else {
                 if let lastOutgoing, message.timestamp - lastOutgoing <= 90 {
@@ -73,15 +68,8 @@ struct RealGramAIStyle {
                         bursts.append(current)
                     }
                     current = 1
-                    if let lastIncoming {
-                        let delay = Int(message.timestamp - lastIncoming)
-                        if delay >= 0 && delay <= 20 * 60 {
-                            delays.append(delay)
-                        }
-                    }
                 }
                 lastOutgoing = message.timestamp
-                lastIncoming = nil
             }
         }
         if current > 0 {
@@ -89,7 +77,6 @@ struct RealGramAIStyle {
         }
         self.medianBurst = max(1, RealGramAIStyle.median(bursts))
         self.longBurst = max(1, RealGramAIStyle.percentile80(bursts))
-        self.medianReplyDelay = delays.count >= 3 ? Double(RealGramAIStyle.median(delays)) : nil
 
         func share(_ predicate: (String) -> Bool) -> Double {
             return texts.isEmpty ? 0.0 : Double(texts.filter(predicate).count) / Double(texts.count)
@@ -120,14 +107,14 @@ struct RealGramAIStyle {
             return message.attributes.contains(where: { $0 is ReplyMessageAttribute })
         }.count) / Double(own.count)
 
-        // The newest ones, at most 40, none longer than 300 characters, each once.
+        // The newest ones, at most 20, none longer than 300 characters, each once.
         var examples: [String] = []
         var seen = Set<String>()
         for text in texts.reversed() where text.count <= 300 {
             if seen.insert(text.lowercased()).inserted {
                 examples.append(text.replacingOccurrences(of: "\n", with: " / "))
             }
-            if examples.count >= 40 {
+            if examples.count >= 20 {
                 break
             }
         }

@@ -40,8 +40,8 @@ public struct RealGramChatSummary {
 
 public extension TelegramEngine.Messages {
     /// RealGram: a chat's last `limit` messages, oldest first. When that many are stored they are given at once;
-    /// otherwise the missing ones are fetched from the server, and after 6 s whatever is stored is given.
-    func realGramRecentMessages(peerId: EnginePeer.Id, limit: Int) -> Signal<[EngineMessage], NoError> {
+    /// otherwise the missing ones are fetched from the server, and after `wait` seconds whatever is stored is given.
+    func realGramRecentMessages(peerId: EnginePeer.Id, limit: Int, wait: Double = 6.0) -> Signal<[EngineMessage], NoError> {
         let account = self.account
         let stored: Signal<[EngineMessage], NoError> = account.postbox.transaction { transaction -> [EngineMessage] in
             var result: [Message] = []
@@ -70,7 +70,7 @@ public extension TelegramEngine.Messages {
                 return .single(messages)
             }
             return loaded
-            |> timeout(6.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(messages))
+            |> timeout(wait, queue: Queue.concurrentDefaultQueue(), alternate: .single(messages))
         }
     }
 

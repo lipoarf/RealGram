@@ -70,6 +70,9 @@ enum RealGramAIText {
     }
 
     static func messageText(context: AccountContext, message: EngineMessage, presentationData: PresentationData) -> String {
+        if let voice = RealGramAIVoice.description(message) {
+            return message.text.isEmpty ? voice : voice + " " + message.text
+        }
         let contentSettings = context.currentContentSettings.with { $0 }
         return descriptionStringForMessage(contentSettings: contentSettings, message: message, strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: context.account.peerId).0.string
     }
@@ -246,8 +249,8 @@ enum RealGramAIText {
         }
 
         var text = RealGramAIText.messageText(context: context, message: message, presentationData: presentationData).replacingOccurrences(of: "\n", with: " ")
-        if text.count > 1500 {
-            text = String(text.prefix(1500)) + "…"
+        if text.count > 3000 {
+            text = String(text.prefix(3000)) + "…"
         }
         let markText = marks.isEmpty ? "" : " [" + marks.joined(separator: "; ") + "]"
         return "#\(message.id.id) [\(date)] \(author)\(markText): \(text)"
@@ -380,6 +383,7 @@ enum RealGramAIText {
         - Each chat is one block: <chat title="…" chat_id="…" type="…"> … </chat>. Its "People:" line names everyone who writes in it; ME is always \(userName), the user. Every other name is a different person, and one name always means the same person.
         - Inside, a line for each day ('--- Friday 18.12.2026 (today) ---'), then one line a message, oldest first: '#id [HH:mm] author [marks]: text'. Search hits carry their full date.
         - Replies: '↩ replying to ME's message #120 «…»' means the author answers what ME wrote in #120, whose text follows; 'their own earlier message' means they go on with their own thought; 'Anna's message' means they answer Anna; 'quoting only «…»' means they answer just that part. Always read a reply together with the message it answers: "yes", "no", "me too", "why" and the like mean nothing without it. A reply is not about the message just above it, but about the one it names.
+        - A voice or round video message is shown as what was said in it, by speech recognition, so a word may be misheard. 'not heard' means it is not transcribed: you do not know what is in it, never guess.
         - 'forwarded from X' means the words are X's, passed on by the author, not the author's own. 'edited' means it was changed after sending.
         - <memory …> holds notes saved earlier about that chat or about the user, <description …> who is who in that chat and what is going on: true unless newer messages show otherwise.
         Keeping context straight:
@@ -509,7 +513,7 @@ public final class RealGramAIAgent {
             }
         }
         var prompt = """
-        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, get_chat_info, send_message, set_auto_reply, remember, forget, describe_chat.
+        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, listen, get_chat_info, send_message, set_auto_reply, remember, forget, describe_chat.
         Your conversation with the user is separate from their chats: the user talks to you in plain turns; chats reach you only as <chat> blocks, in this prompt or in tool results.
         \(RealGramAIText.readingRules(userName: name))
         Rules:
@@ -585,6 +589,10 @@ public final class RealGramAIAgent {
             (name: "message_id", type: "integer", description: "The message's id (the number after #)."),
             (name: "count", type: "integer", description: "How many messages in all (default 30, at most 200).")
         ], required: ["chat_id", "message_id"]),
+        RealGramAITool(name: "listen", description: "Listen to voice or round video messages marked 'not heard': gives what was said in them. Takes a while; only when their content matters.", properties: [
+            (name: "chat_id", type: "string", description: "The chat."),
+            (name: "message_ids", type: "string", description: "The messages' ids, separated by commas, at most 10.")
+        ], required: ["chat_id", "message_ids"]),
         RealGramAITool(name: "get_chat_info", description: "A chat's title, type, username and whether it is muted.", properties: [
             (name: "chat_id", type: "string", description: "The chat.")
         ], required: ["chat_id"]),
@@ -647,6 +655,13 @@ public final class RealGramAIAgent {
             focusSignal = combineLatest(
                 context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: focusPeerId)),
                 messagesSignal
+                |> deliverOnMainQueue
+                |> mapToSignal { [weak self] messages -> Signal<[EngineMessage], NoError> in
+                    if RealGramAIVoice.hasUnheard(messages) {
+                        self?.say("Слушаю голосовые", "Listening to voice messages")
+                    }
+                    return RealGramAIVoice.listen(context: context, messages: messages, limit: 5, wait: 30.0)
+                }
             )
             |> deliverOnMainQueue
             |> map { [weak self] peer, messages -> (EnginePeer?, String?) in
@@ -1008,6 +1023,31 @@ public final class RealGramAIAgent {
                     }
                 }))
             })
+        case "listen":
+            var idsText = (arguments["message_ids"] as? String) ?? ""
+            if idsText.isEmpty, let single = RealGramAIAgent.int(arguments["message_ids"]) {
+                idsText = "\(single)"
+            }
+            let numbers: [String] = idsText.components(separatedBy: CharacterSet.decimalDigits.inverted)
+            let ids: [Int32] = Array(numbers.compactMap { Int32($0) }.prefix(10))
+            guard let peerId = realGramPeerId(from: arguments["chat_id"]), !ids.isEmpty else {
+                completion("Give chat_id and message_ids.")
+                return
+            }
+            self.say("Слушаю голосовые", "Listening to voice messages")
+            let messageIds = Set(ids.map { EngineMessage.Id(peerId: peerId, namespace: Namespaces.Message.Cloud, id: $0) })
+            self.disposables.add((context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Messages(ids: messageIds))
+            |> take(1)
+            |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+                return RealGramAIVoice.listen(context: context, messages: messages.values.sorted(by: { $0.index < $1.index }), limit: 10, wait: 120.0)
+            }
+            |> deliverOnMainQueue).startStrict(next: { messages in
+                if messages.isEmpty {
+                    completion("Those messages are not loaded: read them with read_chat first.")
+                } else {
+                    completion(RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData))
+                }
+            }))
         case "get_chat_info":
             self.withPeer(arguments["chat_id"], completion: { [weak self] peer in
                 guard let self else {
@@ -1124,7 +1164,10 @@ public func realGramAISuggestReply(context: AccountContext, peerId: EnginePeer.I
 
     let signal = combineLatest(
         // Past a few hundred messages a reply gets slower, not better.
-        RealGramAIHistory.recent(context: context, peerId: peerId, limit: min(config.contextMessageCount, 300)),
+        RealGramAIHistory.recent(context: context, peerId: peerId, limit: min(config.contextMessageCount, 300))
+        |> mapToSignal { messages -> Signal<[EngineMessage], NoError> in
+            return RealGramAIVoice.listen(context: context, messages: messages, limit: 4, wait: 30.0)
+        },
         context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)),
         context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
     )

@@ -301,6 +301,7 @@ final class AuthorizedApplicationContext {
         }))
 
         // RealGram: the auto-reply watches its chats' newest messages itself, so muted chats are answered too.
+        RealGramAIVoice.transcriber = realGramTranscribeVoice
         RealGramAIAutoReply.shared.watch(context: context)
 
         let engine = context.engine

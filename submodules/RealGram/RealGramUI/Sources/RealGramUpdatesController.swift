@@ -8,6 +8,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// Downloads a newer RealGram to a file for the signing app. iOS lets no app replace itself, so the last step, signing
 /// and installing, is in the app the user installs RealGram with. Main queue only.
@@ -32,6 +33,11 @@ final class RealGramUpdateDownload: NSObject, URLSessionDownloadDelegate {
 
     var stateSignal: Signal<State, NoError> {
         return self.statePromise.get()
+    }
+
+    /// The state of version `number`'s download: another version's does not count.
+    func state(number: Int) -> State {
+        return self.number == number ? self.state : .idle
     }
 
     func start(url: URL, number: Int, version: String) {
@@ -84,14 +90,23 @@ final class RealGramUpdateDownload: NSObject, URLSessionDownloadDelegate {
     }
 }
 
-/// Looks for a new version at launch and every few hours: a notification and, once for each version, its page; the
-/// channel autopilot hears of it too. After an update shows what is new. Main queue only.
+/// Looks for a new version at launch, whenever RealGram is opened and every few hours. A newer one comes up as a sheet
+/// over the screen, or as a notification in the background; the channel autopilot hears of it too. After an update shows
+/// what is new. Main queue only.
 public final class RealGramUpdateManager {
     public static let shared = RealGramUpdateManager()
+
+    /// Opening RealGram asks the internet again no sooner than this.
+    private static let checkInterval: Double = 10.0 * 60.0
+    /// "Later" keeps the sheet away for this long.
+    private static let laterInterval: Double = 24.0 * 60.0 * 60.0
 
     private weak var context: AccountContext?
     private var present: ((ViewController) -> Void)?
     private var timer: SwiftSignalKit.Timer?
+    private weak var sheet: RealGramUpdateSheetController?
+    private let unlockDisposable = MetaDisposable()
+    private let downloadDisposable = MetaDisposable()
 
     private init() {
     }
@@ -106,14 +121,27 @@ public final class RealGramUpdateManager {
             }, queue: Queue.mainQueue())
             self.timer = timer
             timer.start()
+            // The timer sleeps with the app, so coming back is the moment to look.
+            NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
+                self?.opened()
+            })
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: { [weak self] in
             guard let self else {
                 return
             }
             self.showWhatsNew()
+            self.showSheetIfNeeded()
             self.check()
         })
+    }
+
+    private func opened() {
+        self.showSheetIfNeeded()
+        if let checkedAt = RealGramUpdates.shared.checkedAt, abs(checkedAt.timeIntervalSinceNow) < RealGramUpdateManager.checkInterval {
+            return
+        }
+        self.check()
     }
 
     private func showWhatsNew() {
@@ -137,20 +165,58 @@ public final class RealGramUpdateManager {
                 return
             }
             RealGramChannelAutopilot.shared.releasesUpdated()
-            guard let available = RealGramUpdates.shared.available, available.release.number > RealGramUpdates.shared.announcedRelease else {
+            guard let available = RealGramUpdates.shared.available else {
                 return
             }
-            RealGramUpdates.shared.announcedRelease = available.release.number
-            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
             if UIApplication.shared.applicationState == .active {
-                self.present?(realGramUpdateAvailableController(context: context, release: available.release, download: { [weak self] in
-                    self?.present?(realGramUpdatesController(context: context))
-                    RealGramUpdateDownload.shared.start(url: available.url, number: available.release.number, version: available.release.version)
-                }))
-            } else {
-                RealGramLocalNotifications.postNotice(context: context, peerId: context.account.peerId, title: RealGramStrings.t(presentationData, "Вышел RealGram \(available.release.version)", "RealGram \(available.release.version) is out"), body: available.release.title + RealGramStrings.t(presentationData, ". Настройки ▸ RealGram ▸ Обновления", ". Settings ▸ RealGram ▸ Updates"))
+                self.showSheetIfNeeded()
+            } else if available.release.number > RealGramUpdates.shared.announcedRelease {
+                RealGramUpdates.shared.announcedRelease = available.release.number
+                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                RealGramLocalNotifications.postNotice(context: context, peerId: context.account.peerId, title: RealGramStrings.t(presentationData, "Вышел RealGram \(available.release.version)", "RealGram \(available.release.version) is out"), body: available.release.title + RealGramStrings.t(presentationData, ". Откройте RealGram, чтобы обновиться.", ". Open RealGram to update."))
             }
         })
+    }
+
+    /// Shows the sheet for a version the user has not put off, once a passcode lock is open.
+    private func showSheetIfNeeded(isDownloaded: Bool = false) {
+        guard let context = self.context, let available = RealGramUpdates.shared.available else {
+            return
+        }
+        if !isDownloaded && RealGramUpdates.shared.isPostponed(number: available.release.number, for: RealGramUpdateManager.laterInterval) {
+            return
+        }
+        self.unlockDisposable.set((context.sharedContext.appLockContext.isPasscodeLocked
+        |> filter { !$0 }
+        |> take(1)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            guard let self, self.sheet == nil, UIApplication.shared.applicationState == .active else {
+                return
+            }
+            let sheet = RealGramUpdateSheetController(context: context, release: available.release, url: available.url, size: available.size)
+            sheet.closed = { [weak self] isDownloading in
+                RealGramUpdates.shared.postpone(number: available.release.number)
+                if isDownloading {
+                    self?.showWhenDownloaded()
+                }
+            }
+            self.sheet = sheet
+            context.sharedContext.presentGlobalController(sheet, nil)
+        }))
+    }
+
+    private func showWhenDownloaded() {
+        self.downloadDisposable.set((RealGramUpdateDownload.shared.stateSignal
+        |> filter { state in
+            if case .downloading = state {
+                return false
+            }
+            return true
+        }
+        |> take(1)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.showSheetIfNeeded(isDownloaded: true)
+        }))
     }
 }
 
@@ -171,6 +237,7 @@ private final class RealGramUpdatesArguments {
 }
 
 private enum RealGramUpdatesEntry: ItemListNodeEntry {
+    case hero(RealGramHero)
     case newHeader(String)
     case newRelease(String, String, RealGramRelease)
     case download(String, Bool)
@@ -186,7 +253,7 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .newHeader, .newRelease, .download, .share, .newFooter:
+        case .hero, .newHeader, .newRelease, .download, .share, .newFooter:
             return 0
         case .check, .checkFooter:
             return 1
@@ -199,6 +266,8 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .hero:
+            return -1
         case .newHeader:
             return 0
         case .newRelease:
@@ -233,6 +302,8 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramUpdatesArguments
         switch self {
+        case let .hero(hero):
+            return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
         case let .newHeader(text), let .historyHeader(text), let .rulesHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .newFooter(text), let .checkFooter(text), let .rulesFooter(text):
@@ -271,6 +342,7 @@ private func realGramUpdatesEntries(presentationData: PresentationData, download
     }
     let updates = RealGramUpdates.shared
     var entries: [RealGramUpdatesEntry] = []
+    entries.append(.hero(RealGramHero(picture: .icon("R", RealGramIcons.violet), title: "RealGram \(RealGramRelease.current.version)", text: updates.available.map { t("Вышла версия \($0.release.version)", "Version \($0.release.version) is out") } ?? t("У вас последняя версия", "You have the latest version"))))
     if let available = updates.available {
         entries.append(.newHeader(t("ДОСТУПНО ОБНОВЛЕНИЕ", "UPDATE AVAILABLE")))
         entries.append(.newRelease("RealGram \(available.release.version)", available.release.title, available.release))
@@ -370,16 +442,9 @@ public func realGramUpdatesController(context: AccountContext) -> ViewController
         controller?.push(c)
     }
     shareImpl = { [weak controller] file in
-        guard let controller else {
-            return
+        if let controller {
+            realGramShareUpdate(context: context, file: file, from: controller.view)
         }
-        let activity = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        if let popover = activity.popoverPresentationController {
-            popover.sourceView = controller.view
-            popover.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1.0, height: 1.0)
-            popover.permittedArrowDirections = []
-        }
-        context.sharedContext.applicationBindings.presentNativeController(activity)
     }
     return controller
 }

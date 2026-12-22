@@ -10,6 +10,7 @@ import TextFormat
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// A chat being translated for the user, as the chat screen needs to know it.
 public struct RealGramIncomingTranslation: Equatable {
@@ -292,7 +293,7 @@ public func realGramTranslationController(context: AccountContext, peerId: Engin
         }
         return result
     }
-    return realGramListController(context: context, title: ("Живой перевод", "Live Translation"), arguments: arguments, sections: sections)
+    return realGramListController(context: context, title: ("Живой перевод", "Live Translation"), hero: ("globe", RealGramIcons.blue, ("Вы пишете на своём языке, собеседник читает на своём.", "You write in your language, they read in theirs.")), arguments: arguments, sections: sections)
 }
 
 /// RealGram ▸ Live Translation: the chats it is on in.
@@ -330,7 +331,7 @@ public func realGramTranslationChatsController(context: AccountContext) -> ViewC
         rows.append(RealGramListRow("footer", .footer(realGramText(context, "Вы пишете на своём языке, собеседник получает на своём, и наоборот. Включить можно и в профиле: «…» ▸ «Живой перевод».", "You write in your language, they read in theirs, and the other way round. Also in a profile: … ▸ Live Translation."))))
         return [rows]
     }
-    let controller = realGramListController(context: context, title: ("Живой перевод", "Live Translation"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Живой перевод", "Live Translation"), hero: ("globe", RealGramIcons.blue, ("Вы пишете на своём языке, собеседник читает на своём.", "You write in your language, they read in theirs.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

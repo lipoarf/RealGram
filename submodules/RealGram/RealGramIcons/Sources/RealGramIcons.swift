@@ -82,6 +82,42 @@ public enum RealGramIcons {
     public static let violet: [UIColor] = [UIColor(red: 0.61, green: 0.36, blue: 1.0, alpha: 1.0), UIColor(red: 0.35, green: 0.19, blue: 0.82, alpha: 1.0)]
     public static let aiColors: [UIColor] = [UIColor(red: 0.36, green: 0.55, blue: 1.0, alpha: 1.0), UIColor(red: 0.58, green: 0.27, blue: 0.95, alpha: 1.0)]
 
+    public static let red: [UIColor] = [UIColor(red: 1.0, green: 0.42, blue: 0.38, alpha: 1.0), UIColor(red: 0.89, green: 0.2, blue: 0.22, alpha: 1.0)]
+    public static let orange: [UIColor] = [UIColor(red: 1.0, green: 0.62, blue: 0.24, alpha: 1.0), UIColor(red: 0.96, green: 0.38, blue: 0.12, alpha: 1.0)]
+    public static let green: [UIColor] = [UIColor(red: 0.36, green: 0.8, blue: 0.5, alpha: 1.0), UIColor(red: 0.16, green: 0.62, blue: 0.4, alpha: 1.0)]
+    public static let blue: [UIColor] = [UIColor(red: 0.2, green: 0.72, blue: 0.98, alpha: 1.0), UIColor(red: 0.12, green: 0.48, blue: 0.9, alpha: 1.0)]
+    public static let pink: [UIColor] = [UIColor(red: 0.98, green: 0.36, blue: 0.56, alpha: 1.0), UIColor(red: 0.85, green: 0.16, blue: 0.4, alpha: 1.0)]
+    public static let gray: [UIColor] = [UIColor(red: 0.45, green: 0.47, blue: 0.53, alpha: 1.0), UIColor(red: 0.27, green: 0.29, blue: 0.34, alpha: 1.0)]
+
+    /// The big icon at the top of a screen, as in iOS Settings. "R" is RealGram's own letter, anything else an SF Symbol.
+    public static func heroIcon(_ name: String, colors: [UIColor], side: CGFloat) -> UIImage {
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { rendererContext in
+            let context = rendererContext.cgContext
+            let bounds = CGRect(x: 0.0, y: 0.0, width: side, height: side)
+            UIBezierPath(roundedRect: bounds, cornerRadius: side * 0.235).addClip()
+            let cgColors = colors.map { $0.cgColor } as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: cgColors, locations: nil) {
+                context.drawLinearGradient(gradient, start: CGPoint(), end: CGPoint(x: side * 0.4, y: side), options: [.drawsAfterEndLocation])
+            }
+            if name == "R" {
+                let text = NSAttributedString(string: name, attributes: [
+                    .font: UIFont.systemFont(ofSize: side * 0.62, weight: .bold),
+                    .foregroundColor: UIColor.white
+                ])
+                let size = text.size()
+                text.draw(at: CGPoint(x: (side - size.width) / 2.0, y: (side - size.height) / 2.0))
+                return
+            }
+            let configuration = UIImage.SymbolConfiguration(pointSize: side * 0.44, weight: .semibold)
+            if let symbol = UIImage(systemName: name, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                // Wide symbols are made to fit.
+                let scale = min(1.0, side * 0.66 / max(symbol.size.width, symbol.size.height))
+                let size = CGSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+                symbol.draw(in: CGRect(x: (side - size.width) / 2.0, y: (side - size.height) / 2.0, width: size.width, height: size.height))
+            }
+        }
+    }
+
     /// The AI assistant.
     public static let aiSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("sparkles", colors: RealGramIcons.aiColors)
     public static let deletedSettingsIcon: UIImage = RealGramIcons.symbolSettingsIcon("trash.fill", colors: [UIColor(red: 1.0, green: 0.42, blue: 0.38, alpha: 1.0), UIColor(red: 0.89, green: 0.2, blue: 0.22, alpha: 1.0)], pointSize: 15.0)

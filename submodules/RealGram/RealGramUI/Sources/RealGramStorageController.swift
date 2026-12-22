@@ -10,6 +10,7 @@ import PresentationDataUtils
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// Deletes kept messages and earlier texts older than `keepDeletedDays`, once a day while RealGram runs.
 public enum RealGramStorage {
@@ -208,7 +209,7 @@ public func realGramStorageController(context: AccountContext) -> ViewController
         }
         return result
     }
-    let controller = realGramListController(context: context, title: ("Хранилище", "Storage"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Хранилище", "Storage"), hero: ("internaldrive.fill", RealGramIcons.gray, ("Сколько места занимают удалённые сообщения и файлы.", "How much space deleted messages and files take.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

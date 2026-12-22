@@ -136,10 +136,10 @@ struct RealGramAIStyle {
     /// The profile for a prompt: numbers and examples, and what follows from them.
     func prompt(name: String) -> String {
         if self.sampleCount < 5 {
-            return "There are too few of \(name)'s own messages to measure their style: write short, plain, neutral messages."
+            return "There are too few of \(name)'s own messages to measure their style: write short, plain, warm messages."
         }
         var lines: [String] = ["How \(name) really writes (measured on \(self.sampleCount) of their messages; follow it exactly):"]
-        lines.append("- Length: usually about \(self.medianLength) characters, rarely more than \(max(self.longLength, self.medianLength)). Never write longer messages than they do.")
+        lines.append("- Length: usually about \(self.medianLength) characters, rarely more than \(max(self.longLength, self.medianLength)). Longer only when the other person shares something important.")
         lines.append("- Messages in a row: usually \(self.medianBurst), now and then up to \(self.longBurst).")
         lines.append("- " + RealGramAIStyle.describe(self.lowercaseShare, often: "Starts messages with a small letter.", sometimes: "Starts messages with a small or a capital letter.", rarely: "Usually starts messages with a capital letter.", never: "Starts messages with a capital letter."))
         lines.append("- " + RealGramAIStyle.describe(self.endPunctuationShare, often: "Ends messages with a full stop, ! or ?.", sometimes: "Ends messages with punctuation only sometimes.", rarely: "Hardly ever ends a message with a full stop.", never: "Never ends a message with a full stop."))

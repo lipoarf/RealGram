@@ -178,6 +178,7 @@ private enum RealGramThemesSection: Int32 {
 }
 
 private enum RealGramThemesEntry: ItemListNodeEntry {
+    case hero(RealGramHero)
     case themesHeader(String)
     case theme(Int32, String, String, Bool)
     case themesFooter(String)
@@ -188,7 +189,7 @@ private enum RealGramThemesEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .themesHeader, .theme, .themesFooter:
+        case .hero, .themesHeader, .theme, .themesFooter:
             return RealGramThemesSection.themes.rawValue
         case .modeHeader, .mode:
             return RealGramThemesSection.mode.rawValue
@@ -199,6 +200,8 @@ private enum RealGramThemesEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .hero:
+            return -1
         case .themesHeader:
             return 0
         case let .theme(index, _, _, _):
@@ -223,6 +226,8 @@ private enum RealGramThemesEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramThemesArguments
         switch self {
+        case let .hero(hero):
+            return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
         case let .themesHeader(text), let .modeHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .themesFooter(text), let .resetFooter(text):
@@ -249,6 +254,7 @@ private func realGramThemesEntries(presentationData: PresentationData, themeId: 
         return RealGramStrings.t(presentationData, russian, english)
     }
     var entries: [RealGramThemesEntry] = []
+    entries.append(.hero(RealGramHero(picture: .icon("paintpalette.fill", RealGramIcons.violet), title: t("Темы RealGram", "RealGram Themes"), text: t("Цвета всего приложения и анимированный фон чатов.", "Colours of the whole app and animated chat backgrounds."))))
     entries.append(.themesHeader(t("ФИРМЕННЫЕ ТЕМЫ", "REALGRAM THEMES")))
     for (index, theme) in RealGramTheme.all.enumerated() {
         entries.append(.theme(Int32(index), theme.id, theme.name(presentationData), theme.id == themeId))

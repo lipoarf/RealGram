@@ -10,6 +10,7 @@ import PresentationDataUtils
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// Gives the chosen file's data back; keeps itself alive while the picker is open.
 private final class RealGramBackupPicker: NSObject, UIDocumentPickerDelegate {
@@ -87,7 +88,7 @@ public func realGramBackupController(context: AccountContext) -> ViewController 
             weakController?.present(sheet, in: .window(.root))
         }
     })
-    let controller = realGramListController(context: context, title: ("Резервная копия", "Backup"), arguments: arguments, sections: .single([[
+    let controller = realGramListController(context: context, title: ("Резервная копия", "Backup"), hero: ("doc.fill", RealGramIcons.blue, ("Настройки и память ИИ одним файлом.", "Settings and the AI's memory in one file.")), arguments: arguments, sections: .single([[
         RealGramListRow("save", .action(realGramText(context, "Сохранить в файл", "Save to a File"), isDestructive: false)),
         RealGramListRow("restore", .action(realGramText(context, "Восстановить из файла", "Restore from a File"), isDestructive: false)),
         RealGramListRow("footer", .footer(realGramText(context, "В файле: настройки RealGram, память ИИ и ваши инструкции, чаты с автоответом, автопилот. Пригодится, если переустановите приложение.\n\nНет в файле: ключа и адреса ИИ, разговоров с ассистентом, удалённых сообщений и правок.\n\nВ памяти ИИ есть личное о вас и собеседниках, а файл не зашифрован: храните его у себя.", "In the file: RealGram's settings, the AI's memory and your instructions, the chats with auto-reply, the autopilot. Handy when you install the app anew.\n\nNot in it: the AI key and address, conversations with the assistant, deleted messages and edits.\n\nThe AI's memory holds private things about you and others, and the file is not encrypted: keep it to yourself.")))
@@ -122,5 +123,5 @@ public func realGramBackgroundController(context: AccountContext) -> ViewControl
         result.append(rows)
         return result
     }
-    return realGramListController(context: context, title: ("Работа в фоне", "Background Work"), arguments: arguments, sections: sections)
+    return realGramListController(context: context, title: ("Работа в фоне", "Background Work"), hero: ("bolt.fill", RealGramIcons.green, ("Какие аккаунты работают в фоне и как беречь батарею.", "Which accounts work in the background, and how to spare the battery.")), arguments: arguments, sections: sections)
 }

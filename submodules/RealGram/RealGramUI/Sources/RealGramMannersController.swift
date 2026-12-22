@@ -8,6 +8,7 @@ import LocalizedPeerData
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 func realGramMoodTitle(_ context: AccountContext, _ mood: RealGramMood) -> String {
     switch mood {
@@ -133,7 +134,7 @@ public func realGramAutoReplyChatController(context: AccountContext, peerId: Eng
         result.append(groupRows)
         return result
     }
-    let controller = realGramListController(context: context, title: ("Автоответ", "Auto-Reply"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Автоответ", "Auto-Reply"), hero: ("arrowshape.turn.up.left.fill", RealGramIcons.aiColors, ("Как ИИ общается с этим человеком.", "How the AI talks to this person.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }
@@ -170,13 +171,13 @@ public func realGramGroupsController(context: AccountContext) -> ViewController 
     |> map { _ -> [[RealGramListRow]] in
         var rows = [RealGramListRow("header", .header(realGramText(context, "ГРУППЫ ЛЮДЕЙ", "GROUPS OF PEOPLE")))]
         for group in manners.groups(accountPeerId: accountPeerId) {
-            rows.append(RealGramListRow("group.\(group.id)", .disclosure(group.name, label: "\(group.peerIds.count)", icon: nil)))
+            rows.append(RealGramListRow("group.\(group.id)", .disclosure(group.name, label: "\(group.peerIds.count)", icon: RealGramIcons.guestSettingsIcon)))
         }
         rows.append(RealGramListRow("add", .action(realGramText(context, "Добавить группу", "Add a Group"), isDestructive: false)))
         rows.append(RealGramListRow("footer", .footer(realGramText(context, "С каждой группой ИИ общается по-своему. Человек может быть только в одной. Если у чата выбрано своё настроение, оно важнее настроения группы.", "The AI writes to each group in its own way. A person can be in one only. A chat's own mood goes before its group's."))))
         return [rows]
     }
-    let controller = realGramListController(context: context, title: ("Группы людей", "Groups of People"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Группы людей", "Groups of People"), hero: ("person.3.fill", RealGramIcons.aiColors, ("У каждой группы своя манера общения.", "Each group is written to in its own manner.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }
@@ -302,7 +303,7 @@ private func realGramGroupController(context: AccountContext, groupId: Int64) ->
         result.append(actionRows)
         return result
     }
-    let controller = realGramListController(context: context, title: ("Группа", "Group"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Группа", "Group"), hero: ("person.3.fill", RealGramIcons.aiColors, ("Кто в группе и как ИИ пишет этим людям.", "Who is in it and how the AI writes to them.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

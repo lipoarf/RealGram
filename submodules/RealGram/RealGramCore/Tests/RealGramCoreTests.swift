@@ -245,6 +245,16 @@ final class RealGramUpdatesTests: XCTestCase {
         XCTAssertEqual(RealGramRelease.embedded.map { $0.number }, RealGramRelease.embedded.map { $0.number }.sorted(by: >))
     }
 
+    func testPuttingOffAVersion() {
+        let updates = RealGramUpdates(defaults: UserDefaults(suiteName: "realgram.tests.postpone.\(UUID().uuidString)")!)
+        let now = Date(timeIntervalSince1970: 1_797_600_000)
+        XCTAssertFalse(updates.isPostponed(number: 9, for: 86400.0, now: now))
+        updates.postpone(number: 9, at: now)
+        XCTAssertTrue(updates.isPostponed(number: 9, for: 86400.0, now: now.addingTimeInterval(3600.0)))
+        XCTAssertFalse(updates.isPostponed(number: 9, for: 86400.0, now: now.addingTimeInterval(86401.0)))
+        XCTAssertFalse(updates.isPostponed(number: 10, for: 86400.0, now: now.addingTimeInterval(3600.0)))
+    }
+
     func testPackageComesOnlyFromTheUpdatesRepository() {
         func url(_ string: String) -> URL? {
             return RealGramUpdateManifest(releases: [], package: RealGramUpdateManifest.Package(number: 99, url: string, size: 1), aiRules: nil).packageURL
@@ -343,17 +353,38 @@ final class RealGramMemoryTests: XCTestCase {
     func testRecapCounts() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        var recap = RealGramRecap(year: 2026)
+        var tally = RealGramRecapTally(year: 2026)
+        // 5 January 2026, a Monday, 10:00.
+        let start: Int32 = 1767607200
         var messages: [RealGramRecap.Message] = []
         for index in 0 ..< 12 {
-            messages.append(RealGramRecap.Message(timestamp: Int32(36000 + index * 60), isOwn: index % 2 == 0, text: "картошка 😂", isAutomatic: false))
+            messages.append(RealGramRecap.Message(timestamp: start + Int32(index * 60), isOwn: index % 2 == 0, text: "картошка 😂"))
         }
-        messages.append(RealGramRecap.Message(timestamp: 36000 + 86400, isOwn: true, text: "привет", isAutomatic: true))
-        recap.add(samples: [(title: "А", messages: messages)], calendar: calendar)
-        XCTAssertEqual(recap.startedByUser, 1)
-        XCTAssertEqual(recap.sampleSent, 7)
+        messages.append(RealGramRecap.Message(timestamp: start + 86400, isOwn: true, text: "привет", isAutomatic: true))
+        messages.append(RealGramRecap.Message(timestamp: start + 86400 * 2, isOwn: true, kind: .voice, duration: 30, text: ""))
+        messages.append(RealGramRecap.Message(timestamp: start + 86400 * 2 + 60, isOwn: false, kind: .call, duration: 600, text: ""))
+        tally.add(peerId: 1, title: "А", messages: messages, calendar: calendar)
+        tally.add(peerId: 2, title: "Б", messages: [], calendar: calendar)
+        // Kept on disk between chats.
+        guard let data = try? JSONEncoder().encode(tally), let restored = try? JSONDecoder().decode(RealGramRecapTally.self, from: data) else {
+            return XCTFail("The tally does not survive being saved")
+        }
+        XCTAssertEqual(restored.counted, [1, 2])
+        let recap = restored.finished(at: 5, calendar: calendar)
+        XCTAssertEqual(recap.total, 15)
+        XCTAssertEqual(recap.sent, 8)
+        XCTAssertEqual(recap.startedByUser, 2)
         XCTAssertEqual(recap.longest?.count, 12)
-        XCTAssertEqual(recap.hours[10], 6)
+        XCTAssertEqual(recap.hours[10], 7)
+        XCTAssertEqual(recap.weekdays, [12, 1, 2, 0, 0, 0, 0])
+        XCTAssertEqual(recap.busiestMonth, 0)
+        XCTAssertEqual(recap.streak?.days, 3)
+        XCTAssertEqual(recap.activeDays, 3)
+        XCTAssertEqual(recap.busiestDay?.count, 12)
+        XCTAssertEqual(recap.busiestDay?.timestamp, start + 2 * 3600)
+        XCTAssertEqual(recap.automatic, 1)
+        XCTAssertEqual(recap.voiceSeconds, 30)
+        XCTAssertEqual(recap.callSeconds, 600)
         XCTAssertEqual(recap.words.first?.text, "картошка")
         XCTAssertEqual(recap.emoji.first?.count, 6)
     }

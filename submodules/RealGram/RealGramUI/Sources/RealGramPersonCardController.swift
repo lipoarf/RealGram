@@ -4,10 +4,13 @@ import Display
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
+import TelegramStringFormatting
 import LocalizedPeerData
+import PhoneNumberFormat
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// What the AI made of its memory of a person and their latest messages, kept until it is asked again.
 private struct RealGramPersonCard: Codable, Equatable {
@@ -164,48 +167,67 @@ public func realGramPersonCardController(context: AccountContext, peerId: Engine
         })
     }
 
+    /// What a tap on a row of the "copy." kind copies.
+    let copied = Atomic<[String: String]>(value: [:])
+    let openChat: (String?) -> Void = { text in
+        let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+        |> deliverOnMainQueue).startStandalone(next: { peer in
+            if let peer {
+                realGramOpenChat(context: context, from: weakController, peer: peer, text: text)
+            }
+        })
+    }
     let arguments = RealGramListArguments(context: context, tap: { id in
         if id == "refresh" {
             refresh()
         } else if id == "memory" {
             weakController?.push(realGramAIChatMemoryController(context: context, peerId: peerId))
-        } else if id == "chat" || id.hasPrefix("peer") {
-            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
-            |> deliverOnMainQueue).startStandalone(next: { peer in
-                if let peer {
-                    realGramOpenChat(context: context, from: weakController, peer: peer)
-                }
-            })
+        } else if id == "chat" {
+            openChat(nil)
+        } else if id == "call" {
+            context.requestCall(peerId: peerId, isVideo: false, completion: {})
+        } else if id.hasPrefix("copy."), let text = copied.with({ $0[id] }) {
+            UIPasteboard.general.string = text
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
         } else if id.hasPrefix("ideas."), let index = Int(id.dropFirst(6)), let ideas = state.with({ $0.card?.ideas }), index < ideas.count {
-            UIPasteboard.general.string = ideas[index]
-            weakController?.present(realGramActionSheet(presentationData: context.sharedContext.currentPresentationData.with { $0 }, title: realGramText(context, "Скопировано: ", "Copied: ") + ideas[index], actions: [
-                (realGramText(context, "Открыть чат", "Open the Chat"), false, {
-                    let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
-                    |> deliverOnMainQueue).startStandalone(next: { peer in
-                        if let peer {
-                            realGramOpenChat(context: context, from: weakController, peer: peer)
-                        }
-                    })
-                })
-            ]), in: .window(.root))
+            openChat(ideas[index])
         }
     })
 
     let peerData = context.engine.data.subscribe(
         TelegramEngine.EngineData.Item.Peer.Peer(id: peerId),
-        TelegramEngine.EngineData.Item.Peer.Birthday(id: peerId)
+        TelegramEngine.EngineData.Item.Peer.Birthday(id: peerId),
+        TelegramEngine.EngineData.Item.Peer.Presence(id: peerId)
     )
     let sections = combineLatest(queue: .mainQueue(), statePromise.get(), peerData, messages.get(), realGramChanges(RealGramAIMemory.didChangeNotification))
     |> map { state, peerData, messages, _ -> [[RealGramListRow]] in
-        let (peer, birthday) = peerData
-        var facts: [String] = []
+        let (peer, birthday, presence) = peerData
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        var facts: [RealGramListRow] = []
+        var texts: [String: String] = [:]
+        if let about = state.card?.about, !about.isEmpty {
+            facts.append(RealGramListRow("about", .info(realGramText(context, "кто это", "who they are"), about)))
+        }
+        if let peer, case let .user(user) = peer {
+            if let phone = user.phone, !phone.isEmpty {
+                let number = formatPhoneNumber(context: context, number: phone)
+                texts["copy.phone"] = number
+                facts.append(RealGramListRow("copy.phone", .info(realGramText(context, "телефон", "mobile"), number)))
+            }
+            if let username = peer.addressName, !username.isEmpty {
+                texts["copy.username"] = "@" + username
+                facts.append(RealGramListRow("copy.username", .info(realGramText(context, "имя пользователя", "username"), "@" + username)))
+            }
+        }
+        let _ = copied.swap(texts)
         if let birthday {
-            facts.append(realGramText(context, "День рождения: ", "Birthday: ") + realGramBirthdayText(context: context, birthday: birthday))
+            facts.append(RealGramListRow("birthday", .info(realGramText(context, "день рождения", "birthday"), realGramBirthdayText(context: context, birthday: birthday))))
         }
         let cloud = messages.filter { $0.id.namespace == Namespaces.Message.Cloud }.sorted(by: { $0.index < $1.index })
         if let last = cloud.last {
             let isMine = !last.flags.contains(.Incoming)
-            facts.append(realGramText(context, "Последнее сообщение: \(realGramShortDate(last.timestamp)), \(isMine ? "ваше" : "от собеседника")", "Last message: \(realGramShortDate(last.timestamp)), \(isMine ? "yours" : "theirs")"))
+            let whose = isMine ? realGramText(context, "ваше", "yours") : realGramText(context, "от собеседника", "theirs")
+            facts.append(RealGramListRow("last", .info(realGramText(context, "последнее сообщение", "last message"), realGramShortDate(last.timestamp) + ", " + whose)))
         }
         var mine = 0
         var theirs = 0
@@ -221,20 +243,26 @@ public func realGramPersonCardController(context: AccountContext, peerId: Engine
             previous = message.timestamp
         }
         if mine + theirs >= 3 {
-            facts.append(realGramText(context, "Кто пишет первым: вы \(mine) раз, собеседник \(theirs) (за последние \(cloud.count) сообщений)", "Who writes first: you \(mine) times, they \(theirs) (over the last \(cloud.count) messages)"))
+            facts.append(RealGramListRow("first", .info(realGramText(context, "кто пишет первым (последние сообщения: \(cloud.count))", "who writes first (latest messages: \(cloud.count))"), realGramText(context, "вы: \(mine), собеседник: \(theirs)", "you: \(mine), they: \(theirs)"))))
         }
 
-        var top: [RealGramListRow] = []
+        var result: [[RealGramListRow]] = []
         if let peer {
-            top.append(RealGramListRow("peer", .peer(peer, detail: state.card?.about.isEmpty == false ? "" : realGramText(context, "Открыть чат", "Open the Chat"), label: "")))
+            var status = ""
+            if let presence {
+                status = stringAndActivityForUserPresence(strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, presence: presence, relativeTo: Int32(Date().timeIntervalSince1970)).0
+            }
+            var buttons = [RealGramHero.Button(id: "chat", title: realGramText(context, "чат", "message"), symbol: "message.fill")]
+            if case let .user(user) = peer, user.botInfo == nil, user.id != context.account.peerId {
+                buttons.append(RealGramHero.Button(id: "call", title: realGramText(context, "звонок", "call"), symbol: "phone.fill"))
+            }
+            buttons.append(RealGramHero.Button(id: "memory", title: realGramText(context, "память", "memory"), symbol: "bookmark.fill"))
+            buttons.append(RealGramHero.Button(id: "refresh", title: state.isLoading ? realGramText(context, "читаю…", "reading…") : realGramText(context, "обновить", "refresh"), symbol: "sparkles"))
+            result.append([RealGramListRow("hero", .hero(RealGramHero(picture: .peer(peer), title: peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder), text: status, buttons: buttons)))])
         }
-        if let about = state.card?.about, !about.isEmpty {
-            top.append(RealGramListRow("about", .text(about)))
+        if !facts.isEmpty {
+            result.append(facts)
         }
-        for (index, fact) in facts.enumerated() {
-            top.append(RealGramListRow("fact.\(index)", .text(fact)))
-        }
-        var result = [top]
 
         func add(_ id: String, _ title: String, _ items: [String], footer: String? = nil) {
             if items.isEmpty {
@@ -254,7 +282,7 @@ public func realGramPersonCardController(context: AccountContext, peerId: Engine
             add("dates", realGramText(context, "ВАЖНЫЕ ДАТЫ", "DATES"), card.dates)
             add("likes", realGramText(context, "ЛЮБИТ И НЕ ЛЮБИТ", "LIKES AND DISLIKES"), card.likes)
             add("topics", realGramText(context, "О ЧЁМ ГОВОРИЛИ", "LATELY"), card.topics)
-            add("ideas", realGramText(context, "О ЧЁМ НАПИСАТЬ", "WHAT TO WRITE"), card.ideas, footer: realGramText(context, "Нажмите, чтобы скопировать.", "Tap to copy."))
+            add("ideas", realGramText(context, "О ЧЁМ НАПИСАТЬ", "WHAT TO WRITE"), card.ideas, footer: realGramText(context, "Нажмите, и текст окажется в поле ввода чата. Отправите сами.", "Tap to put the text into the chat's input. You send it yourself."))
         }
 
         let title: String
@@ -272,7 +300,7 @@ public func realGramPersonCardController(context: AccountContext, peerId: Engine
         }
         result.append([
             RealGramListRow("refresh", .action(title, isDestructive: false)),
-            RealGramListRow("memory", .disclosure(realGramText(context, "Что ИИ помнит об этом чате", "What the AI Remembers of This Chat"), label: "", icon: nil)),
+            RealGramListRow("memory", .disclosure(realGramText(context, "Память о чате", "Chat Memory"), label: "", icon: RealGramIcons.memorySettingsIcon)),
             RealGramListRow("footer", .footer(footer))
         ])
         return result

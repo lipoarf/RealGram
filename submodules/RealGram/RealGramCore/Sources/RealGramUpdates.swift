@@ -63,6 +63,8 @@ public final class RealGramUpdates: @unchecked Sendable {
         static let checkedAt = "realgram.updates.checkedAt"
         static let seenRelease = "realgram.updates.seenRelease"
         static let announcedRelease = "realgram.updates.announcedRelease"
+        static let postponedRelease = "realgram.updates.postponedRelease"
+        static let postponedAt = "realgram.updates.postponedAt"
         static let usesRemoteRules = "realgram.updates.usesRemoteRules"
     }
 
@@ -118,7 +120,21 @@ public final class RealGramUpdates: @unchecked Sendable {
         }
     }
 
-    /// The last version the user was told can be downloaded.
+    /// The user put the window about version `number` away.
+    public func postpone(number: Int, at date: Date = Date()) {
+        self.defaults.set(number, forKey: Key.postponedRelease)
+        self.defaults.set(date, forKey: Key.postponedAt)
+    }
+
+    /// Whether version `number` was put off less than `interval` seconds ago. A newer version is not.
+    public func isPostponed(number: Int, for interval: Double, now: Date = Date()) -> Bool {
+        guard self.defaults.integer(forKey: Key.postponedRelease) == number, let date = self.defaults.object(forKey: Key.postponedAt) as? Date else {
+            return false
+        }
+        return abs(now.timeIntervalSince(date)) < interval
+    }
+
+    /// The last version a notification told of.
     public var announcedRelease: Int {
         get {
             return self.defaults.integer(forKey: Key.announcedRelease)

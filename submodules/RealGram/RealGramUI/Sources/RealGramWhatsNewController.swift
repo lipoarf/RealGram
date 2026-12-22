@@ -16,15 +16,12 @@ private final class RealGramWhatsNewView: UIView {
     private let subtitleLabel = UILabel()
     private var rows: [(icon: UIView, title: UILabel, text: UILabel)] = []
     private let button = UIButton(type: .custom)
-    private let secondaryButton = UIButton(type: .system)
     private let buttonGradient = CAGradientLayer()
 
     private let action: () -> Void
-    private let secondaryAction: (() -> Void)?
 
-    init(theme: PresentationTheme, title: String, subtitle: String, items: [RealGramRelease.Item], buttonTitle: String, secondaryTitle: String?, action: @escaping () -> Void, secondaryAction: (() -> Void)?) {
+    init(theme: PresentationTheme, title: String, subtitle: String, items: [RealGramRelease.Item], buttonTitle: String, action: @escaping () -> Void) {
         self.action = action
-        self.secondaryAction = secondaryAction
         super.init(frame: CGRect())
 
         self.backgroundColor = theme.list.plainBackgroundColor
@@ -97,14 +94,6 @@ private final class RealGramWhatsNewView: UIView {
         self.button.titleLabel?.font = UIFont.systemFont(ofSize: 17.0, weight: .semibold)
         self.button.addTarget(self, action: #selector(self.buttonPressed), for: .touchUpInside)
         self.addSubview(self.button)
-
-        if let secondaryTitle {
-            self.secondaryButton.setTitle(secondaryTitle, for: .normal)
-            self.secondaryButton.setTitleColor(theme.list.itemAccentColor, for: .normal)
-            self.secondaryButton.titleLabel?.font = UIFont.systemFont(ofSize: 17.0)
-            self.secondaryButton.addTarget(self, action: #selector(self.secondaryButtonPressed), for: .touchUpInside)
-            self.addSubview(self.secondaryButton)
-        }
     }
 
     required init?(coder: NSCoder) {
@@ -115,20 +104,12 @@ private final class RealGramWhatsNewView: UIView {
         self.action()
     }
 
-    @objc private func secondaryButtonPressed() {
-        self.secondaryAction?()
-    }
-
     func update(size: CGSize, insets: UIEdgeInsets) {
         let sideInset = max(24.0, (size.width - 520.0) / 2.0) + max(insets.left, insets.right)
         let width = size.width - sideInset * 2.0
-        let hasSecondary = self.secondaryButton.superview != nil
-        let bottomInset = max(16.0, insets.bottom) + (hasSecondary ? 44.0 : 0.0)
+        let bottomInset = max(16.0, insets.bottom)
         self.button.frame = CGRect(x: sideInset, y: size.height - bottomInset - 50.0, width: width, height: 50.0)
         self.buttonGradient.frame = self.button.bounds
-        if hasSecondary {
-            self.secondaryButton.frame = CGRect(x: sideInset, y: self.button.frame.maxY + 4.0, width: width, height: 40.0)
-        }
 
         func fit(_ label: UILabel, _ width: CGFloat) -> CGFloat {
             return ceil(label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
@@ -200,32 +181,7 @@ public func realGramWhatsNewController(context: AccountContext, releases: [RealG
             subtitle: releases.first?.title ?? "",
             items: releases.flatMap { $0.items },
             buttonTitle: RealGramStrings.t(presentationData, "Продолжить", "Continue"),
-            secondaryTitle: nil,
             action: { [weak controller] in
-                controller?.dismiss()
-            },
-            secondaryAction: nil
-        )
-    })
-}
-
-/// A newer version that can be downloaded, and what is in it.
-public func realGramUpdateAvailableController(context: AccountContext, release: RealGramRelease, download: @escaping () -> Void) -> ViewController {
-    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    return RealGramWhatsNewController(presentationData: presentationData, makeView: { controller in
-        return RealGramWhatsNewView(
-            theme: presentationData.theme,
-            title: RealGramStrings.t(presentationData, "Вышел RealGram \(release.version)", "RealGram \(release.version) is out"),
-            subtitle: release.title,
-            items: release.items,
-            buttonTitle: RealGramStrings.t(presentationData, "Обновить", "Update"),
-            secondaryTitle: RealGramStrings.t(presentationData, "Позже", "Later"),
-            action: { [weak controller] in
-                controller?.dismiss(completion: {
-                    download()
-                })
-            },
-            secondaryAction: { [weak controller] in
                 controller?.dismiss()
             }
         )

@@ -1,6 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
+import TelegramApi
 import RealGramCore
 
 /// RealGram: the chats pinned on this device only (`RealGramLocalPins`), while unlimited pins are on.
@@ -28,6 +29,67 @@ func realGramPinnedItemIds(accountPeerId: PeerId, groupId: PeerGroupId, itemIds:
         }
     }
     return result
+}
+
+/// RealGram: a page of a chat's history as the year in review counts it, read from the server and stored nowhere.
+public struct RealGramHistoryPage {
+    public struct Entry {
+        public let timestamp: Int32
+        public let isOwn: Bool
+        public let isForwarded: Bool
+        public let kind: RealGramRecap.Kind
+        /// Seconds of a voice message, a video message or a call.
+        public let duration: Int
+        public let text: String
+    }
+
+    /// Newest first.
+    public let entries: [Entry]
+    /// Where the next page starts; nil at the chat's beginning.
+    public let nextOffsetId: Int32?
+}
+
+private func realGramHistoryKind(_ media: Api.MessageMedia?) -> (kind: RealGramRecap.Kind, duration: Int) {
+    guard let media else {
+        return (.text, 0)
+    }
+    switch media {
+    case .messageMediaPhoto:
+        return (.photo, 0)
+    case let .messageMediaDocument(mediaData):
+        guard case let .document(document)? = mediaData.document else {
+            return (.file, 0)
+        }
+        var isAnimated = false
+        var video: (isRound: Bool, duration: Int)?
+        for attribute in document.attributes {
+            switch attribute {
+            case .documentAttributeSticker:
+                return (.sticker, 0)
+            case .documentAttributeAnimated:
+                isAnimated = true
+            case let .documentAttributeVideo(videoData):
+                video = ((videoData.flags & (1 << 0)) != 0, Int(videoData.duration))
+            case let .documentAttributeAudio(audioData):
+                if (audioData.flags & (1 << 10)) != 0 {
+                    return (.voice, Int(audioData.duration))
+                }
+            default:
+                break
+            }
+        }
+        if isAnimated {
+            return (.gif, 0)
+        }
+        if let video {
+            return (video.isRound ? .round : .video, video.duration)
+        }
+        return (.file, 0)
+    case .messageMediaWebPage:
+        return (.text, 0)
+    default:
+        return (.other, 0)
+    }
 }
 
 /// RealGram's AI: a chat as the assistant lists it.
@@ -125,6 +187,100 @@ public extension TelegramEngine.Messages {
                 result.append(RealGramChatSummary(peer: peer, lastMessage: item.messages.last, unreadCount: Int(item.readCounters?.count ?? 0), isMuted: item.isMuted))
             }
             return result
+        }
+    }
+
+    /// RealGram: every person with a chat (archived ones too) and when its last message came. Missing parts of the
+    /// chat list are fetched; after 20 s whatever is stored is given.
+    func realGramPrivateChats() -> Signal<[(peer: EnginePeer, timestamp: Int32)], NoError> {
+        let account = self.account
+        func chats(_ groupId: PeerGroupId) -> Signal<[(peer: EnginePeer, timestamp: Int32)], NoError> {
+            guard let viewTracker = account.viewTracker else {
+                return .single([])
+            }
+            let views = viewTracker.tailChatListView(groupId: groupId, count: 1000)
+            |> map { view, _ -> (chats: [(peer: EnginePeer, timestamp: Int32)], hasHoles: Bool) in
+                var result: [(peer: EnginePeer, timestamp: Int32)] = []
+                var hasHoles = false
+                for entry in view.entries {
+                    switch entry {
+                    case let .MessageEntry(data):
+                        if let peer = data.renderedPeer.peer, peer.id.namespace == Namespaces.Peer.CloudUser {
+                            result.append((EnginePeer(peer), data.index.messageIndex.timestamp))
+                        }
+                    case .HoleEntry:
+                        hasHoles = true
+                    }
+                }
+                return (result, hasHoles)
+            }
+            let stored: Signal<[(peer: EnginePeer, timestamp: Int32)], NoError> = views
+            |> take(1)
+            |> map { $0.chats }
+            return views
+            |> filter { !$0.hasHoles }
+            |> take(1)
+            |> map { $0.chats }
+            |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: stored)
+        }
+        return combineLatest(chats(.root), chats(Namespaces.PeerGroup.archive))
+        |> take(1)
+        |> map { root, archive -> [(peer: EnginePeer, timestamp: Int32)] in
+            return root + archive
+        }
+    }
+
+    /// RealGram: 100 messages of a chat older than `offsetId`, or than `offsetDate` when it is 0. Nothing is stored.
+    /// nil when the server does not answer in a minute; a flood wait is waited out.
+    func realGramHistoryPage(peerId: EnginePeer.Id, offsetId: Int32, offsetDate: Int32) -> Signal<RealGramHistoryPage?, NoError> {
+        let account = self.account
+        return account.postbox.transaction { transaction -> Api.InputPeer? in
+            guard let peer = transaction.getPeer(peerId) else {
+                return nil
+            }
+            return apiInputPeer(peer)
+        }
+        |> mapToSignal { inputPeer -> Signal<RealGramHistoryPage?, NoError> in
+            guard let inputPeer else {
+                return .single(nil)
+            }
+            return account.network.request(Api.functions.messages.getHistory(peer: inputPeer, offsetId: offsetId, offsetDate: offsetDate, addOffset: 0, limit: 100, maxId: 0, minId: 0, hash: 0))
+            |> map { result -> RealGramHistoryPage? in
+                let messages: [Api.Message]
+                switch result {
+                case let .messages(data):
+                    messages = data.messages
+                case let .messagesSlice(data):
+                    messages = data.messages
+                case let .channelMessages(data):
+                    messages = data.messages
+                case .messagesNotModified:
+                    messages = []
+                }
+                var entries: [RealGramHistoryPage.Entry] = []
+                var lastId: Int32?
+                for message in messages {
+                    switch message {
+                    case let .message(data):
+                        lastId = min(lastId ?? data.id, data.id)
+                        let (kind, duration) = realGramHistoryKind(data.media)
+                        entries.append(RealGramHistoryPage.Entry(timestamp: data.date, isOwn: (data.flags & (1 << 1)) != 0, isForwarded: data.fwdFrom != nil, kind: kind, duration: duration, text: data.message))
+                    case let .messageService(data):
+                        lastId = min(lastId ?? data.id, data.id)
+                        // Of the service messages only calls are something people did together.
+                        if case let .messageActionPhoneCall(call) = data.action {
+                            entries.append(RealGramHistoryPage.Entry(timestamp: data.date, isOwn: (data.flags & (1 << 1)) != 0, isForwarded: false, kind: .call, duration: Int(call.duration ?? 0), text: ""))
+                        }
+                    case let .messageEmpty(data):
+                        lastId = min(lastId ?? data.id, data.id)
+                    }
+                }
+                return RealGramHistoryPage(entries: entries, nextOffsetId: lastId)
+            }
+            |> `catch` { _ -> Signal<RealGramHistoryPage?, NoError> in
+                return .single(nil)
+            }
+            |> timeout(60.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
         }
     }
 

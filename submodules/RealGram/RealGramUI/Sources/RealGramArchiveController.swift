@@ -10,6 +10,7 @@ import PresentationDataUtils
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 private struct RealGramArchiveItem {
     let id: String
@@ -134,7 +135,7 @@ public func realGramArchiveController(context: AccountContext) -> ViewController
         }
         var result: [[RealGramListRow]] = [[
             RealGramListRow("search", .search(query, placeholder: realGramText(context, "Имя или слова", "Name or words"))),
-            RealGramListRow("filter", .disclosure(realGramText(context, "Показывать", "Show"), label: filterTitle, icon: nil))
+            RealGramListRow("filter", .disclosure(realGramText(context, "Показывать", "Show"), label: filterTitle, icon: RealGramIcons.archiveSettingsIcon))
         ]]
         guard let items else {
             result.append([RealGramListRow("footer", .footer(realGramText(context, "Собираю…", "Gathering…")))])
@@ -162,7 +163,7 @@ public func realGramArchiveController(context: AccountContext) -> ViewController
         result.append(rows)
         return result
     }
-    let controller = realGramListController(context: context, title: ("Удалённые и изменённые", "Deleted and Edited"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Удалённые и изменённые", "Deleted and Edited"), hero: ("clock.arrow.circlepath", RealGramIcons.red, ("Всё, что удалили или исправили в ваших чатах.", "Everything deleted or edited in your chats.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

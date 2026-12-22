@@ -8,6 +8,7 @@ import Display
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// The AI anyone in a private chat may call, where the user has turned it on (`RealGramGuestAI`): "/ии question", or a
 /// reply to one of its answers. It answers openly as an AI, in the same chat, and knows only what both of them see
@@ -442,7 +443,7 @@ public func realGramGuestAIController(context: AccountContext) -> ViewController
         }
         return result
     }
-    let controller = realGramListController(context: context, title: ("ИИ для собеседника", "AI for Others"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("ИИ для собеседника", "AI for Others"), hero: ("person.2.fill", RealGramIcons.aiColors, ("Собеседник может позвать ИИ прямо в чате, а вы в любой момент его остановить.", "The other person can call the AI right in the chat, and you can stop it at any time.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

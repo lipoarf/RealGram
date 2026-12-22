@@ -9,6 +9,7 @@ import PresentationDataUtils
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// RealGram ▸ Auto-Replies: the chats the AI answers in, the one stop for all of them, and what it did and why.
 public func realGramAIAutoReplyController(context: AccountContext) -> ViewController {
@@ -131,7 +132,7 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
         chatRows.append(RealGramListRow("chatsFooter", .footer(realGramText(context, "Нажмите на чат, чтобы выбрать настроение и группу, открыть его, посмотреть память ИИ или выключить автоответ.", "Tap a chat to choose its mood and group, open it, see the AI's memory of it or turn auto-reply off."))))
         result.append(chatRows)
         result.append([
-            RealGramListRow("groups", .disclosure(realGramText(context, "Группы людей", "Groups of People"), label: "\(RealGramManners.shared.groups(accountPeerId: accountPeerId).count)", icon: nil)),
+            RealGramListRow("groups", .disclosure(realGramText(context, "Группы людей", "Groups of People"), label: "\(RealGramManners.shared.groups(accountPeerId: accountPeerId).count)", icon: RealGramIcons.guestSettingsIcon)),
             RealGramListRow("groupsFooter", .footer(realGramText(context, "С друзьями свободно, по работе на «вы»: у каждой группы своя манера.", "Freely to friends, politely at work: each group in its own manner.")))
         ])
 
@@ -148,7 +149,7 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
         }
         return result
     }
-    let controller = realGramListController(context: context, title: ("Автоответы", "Auto-Replies"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Автоответы", "Auto-Replies"), hero: ("arrowshape.turn.up.left.fill", RealGramIcons.aiColors, ("ИИ отвечает людям вместо вас в выбранных чатах, в вашем стиле.", "The AI answers people for you in the chats you choose, in your style.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

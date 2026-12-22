@@ -6,125 +6,277 @@ import LocalizedPeerData
 import AccountContext
 import RealGramCore
 
-/// Counts a year of the user's private chats: the server says how many messages each has, and the newest ones of the
-/// most active are read for the rest. Everything is worked out on the phone; the AI has no part in it.
-enum RealGramRecapCounter {
-    private static let maxChats = 30
-    private static let sampledChats = 6
-    private static let sampledMessages = 1000
-    /// "Telegram", whose messages are sign-in codes.
-    private static let serviceId: Int64 = 777000
-
-    enum Progress {
-        /// From 0 to 1.
-        case counting(Double)
+/// Counts a year of the user's private chats: every message of it is read from the server, chat by chat, and nothing
+/// but the numbers is kept. It goes on while RealGram runs, whether its screen is open or not, and goes on where it
+/// stopped after a restart. Everything is worked out on the phone; the AI has no part in it. Main queue only.
+final class RealGramRecapCounter {
+    enum State: Equatable {
+        case idle
+        /// Finding out who the user talked to: from 0 to 1.
+        case looking(Double)
+        case reading(read: Int, total: Int)
         case done(RealGramRecap)
+        case failed
     }
 
-    private struct Counted {
+    private struct Chat {
         let peerId: EnginePeer.Id
         let title: String
-        let count: Int
+        let expected: Int
     }
 
-    private struct Period {
-        let year: Int
-        let minDate: Int32
-        let maxDate: Int32
+    /// "Telegram", whose messages are sign-in codes.
+    private static let serviceId: Int64 = 777000
+    private static let maxRetries = 3
+
+    private static var counters: [Int64: RealGramRecapCounter] = [:]
+
+    static func shared(context: AccountContext) -> RealGramRecapCounter {
+        let accountId = context.account.peerId.toInt64()
+        if let current = RealGramRecapCounter.counters[accountId], current.context === context {
+            return current
+        }
+        let counter = RealGramRecapCounter(context: context)
+        RealGramRecapCounter.counters[accountId] = counter
+        return counter
     }
 
     /// The year it is about: this one, and in January the last.
-    private static var year: Int {
+    private static var currentYear: Int {
         let calendar = Calendar(identifier: .gregorian)
         let now = Date()
         let year = calendar.component(.year, from: now)
         return calendar.component(.month, from: now) == 1 ? year - 1 : year
     }
 
-    private static func key(_ context: AccountContext) -> String {
-        return "realgram.recap.\(context.account.peerId.toInt64()).\(RealGramRecapCounter.year)"
+    private weak var context: AccountContext?
+    private let accountId: Int64
+    private let year: Int
+    private let minDate: Int32
+    private let maxDate: Int32
+    private let work = MetaDisposable()
+    private let statePromise = ValuePromise<State>(.idle, ignoreRepeated: true)
+    private(set) var state: State = .idle {
+        didSet {
+            self.statePromise.set(self.state)
+        }
     }
 
-    static func saved(context: AccountContext) -> RealGramRecap? {
-        guard let data = RealGramSettings.sharedDefaults().data(forKey: RealGramRecapCounter.key(context)) else {
+    private var tally: RealGramRecapTally
+    private var pending: [Chat] = []
+    private var messages: [RealGramRecap.Message] = []
+    private var readBefore = 0
+    private var total = 0
+    private var retries = 0
+
+    var stateSignal: Signal<State, NoError> {
+        return self.statePromise.get()
+    }
+
+    private init(context: AccountContext) {
+        self.context = context
+        self.accountId = context.account.peerId.toInt64()
+        self.year = RealGramRecapCounter.currentYear
+        let calendar = Calendar(identifier: .gregorian)
+        self.minDate = Int32((calendar.date(from: DateComponents(year: self.year, month: 1, day: 1)) ?? Date()).timeIntervalSince1970)
+        self.maxDate = Int32((calendar.date(from: DateComponents(year: self.year + 1, month: 1, day: 1)) ?? Date()).timeIntervalSince1970)
+        self.tally = RealGramRecapTally(year: self.year)
+        if let data = RealGramSettings.sharedDefaults().data(forKey: self.key), let recap = try? JSONDecoder().decode(RealGramRecap.self, from: data) {
+            self.state = .done(recap)
+            // A property's observer does not run in an initializer.
+            self.statePromise.set(self.state)
+        }
+    }
+
+    deinit {
+        self.work.dispose()
+    }
+
+    /// The recap counted before RealGram read whole years was kept without the "full".
+    private var key: String {
+        return "realgram.recap.full.\(self.accountId).\(self.year)"
+    }
+
+    private var tallyURL: URL? {
+        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
-        return try? JSONDecoder().decode(RealGramRecap.self, from: data)
+        return folder.appendingPathComponent("realgram-recap-\(self.accountId)-\(self.year).json")
     }
 
-    static func save(context: AccountContext, recap: RealGramRecap) {
-        if let data = try? JSONEncoder().encode(recap) {
-            RealGramSettings.sharedDefaults().set(data, forKey: RealGramRecapCounter.key(context))
+    /// Counts unless it is counted or being counted; `again` counts anew.
+    func start(again: Bool = false) {
+        switch self.state {
+        case .looking, .reading:
+            return
+        case let .done(recap):
+            // Nothing found may only mean there was no connection.
+            if !again && recap.total > 0 {
+                return
+            }
+        case .idle, .failed:
+            break
         }
-    }
+        guard let context = self.context else {
+            return
+        }
+        self.tally = RealGramRecapTally(year: self.year)
+        if again {
+            self.removeTally()
+        } else if let url = self.tallyURL, let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(RealGramRecapTally.self, from: data) {
+            self.tally = saved
+        }
+        self.pending = []
+        self.messages = []
+        self.readBefore = self.tally.recap.total
+        self.total = self.readBefore
+        self.retries = 0
+        self.state = .looking(0.0)
 
-    static func count(context: AccountContext) -> Signal<Progress, NoError> {
-        let year = RealGramRecapCounter.year
-        let calendar = Calendar(identifier: .gregorian)
-        let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) ?? Date()
-        let end = calendar.date(from: DateComponents(year: year + 1, month: 1, day: 1)) ?? Date()
-        let period = Period(year: year, minDate: Int32(start.timeIntervalSince1970), maxDate: Int32(end.timeIntervalSince1970) - 1)
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let accountPeerId = context.account.peerId
-
-        return context.engine.messages.realGramRecentChats(limit: 100)
-        |> take(1)
-        |> mapToSignal { chats -> Signal<Progress, NoError> in
+        self.work.set((context.engine.messages.realGramPrivateChats()
+        |> deliverOnMainQueue).startStrict(next: { [weak self] chats in
+            guard let self else {
+                return
+            }
+            var seen = Set<EnginePeer.Id>()
             var peers: [(id: EnginePeer.Id, title: String)] = []
             for chat in chats {
-                guard case let .user(user) = chat.peer, user.botInfo == nil, chat.peer.id != accountPeerId, chat.peer.id.id._internalGetInt64Value() != RealGramRecapCounter.serviceId else {
+                guard case let .user(user) = chat.peer, user.botInfo == nil, user.id != accountPeerId, user.id.id._internalGetInt64Value() != RealGramRecapCounter.serviceId else {
                     continue
                 }
-                if (chat.lastMessage?.timestamp ?? 0) >= period.minDate && peers.count < RealGramRecapCounter.maxChats {
-                    peers.append((chat.peer.id, chat.peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)))
+                if chat.timestamp >= self.minDate && !self.tally.counted.contains(user.id.toInt64()) && seen.insert(user.id).inserted {
+                    peers.append((user.id, chat.peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)))
                 }
             }
-            return RealGramRecapCounter.countNext(context: context, period: period, peers: peers, counted: [])
-        }
+            self.look(peers: peers, index: 0, found: [])
+        }))
     }
 
-    /// One request at a time: the server slows down whoever asks for many at once.
-    private static func countNext(context: AccountContext, period: Period, peers: [(id: EnginePeer.Id, title: String)], counted: [Counted]) -> Signal<Progress, NoError> {
-        if counted.count >= peers.count {
-            let sorted = counted.filter { $0.count > 0 }.sorted(by: { $0.count > $1.count })
-            return RealGramRecapCounter.readNext(context: context, period: period, counted: sorted, samples: [])
+    /// Asks how many messages each chat has, one request at a time: the server slows down whoever asks for many at once.
+    private func look(peers: [(id: EnginePeer.Id, title: String)], index: Int, found: [Chat]) {
+        guard let context = self.context else {
+            return
         }
-        let peer = peers[counted.count]
-        let progress: Signal<Progress, NoError> = .single(.counting(0.5 * Double(counted.count) / Double(peers.count)))
-        let next: Signal<Progress, NoError> = context.engine.messages.realGramMessageCount(peerId: peer.id, minDate: period.minDate, maxDate: period.maxDate)
-        |> mapToSignal { count -> Signal<Progress, NoError> in
-            return RealGramRecapCounter.countNext(context: context, period: period, peers: peers, counted: counted + [Counted(peerId: peer.id, title: peer.title, count: count ?? 0)])
+        if index >= peers.count {
+            self.pending = found.sorted(by: { $0.expected > $1.expected })
+            self.total += found.reduce(0) { $0 + $1.expected }
+            self.readChat()
+            return
         }
-        return progress |> then(next)
-    }
-
-    private static func readNext(context: AccountContext, period: Period, counted: [Counted], samples: [(title: String, messages: [RealGramRecap.Message])]) -> Signal<Progress, NoError> {
-        let sampleCount = min(RealGramRecapCounter.sampledChats, counted.count)
-        if samples.count >= sampleCount {
-            return Signal { subscriber in
-                var recap = RealGramRecap(year: period.year)
-                recap.chats = counted.map { RealGramRecap.Chat(title: $0.title, count: $0.count) }
-                recap.add(samples: samples)
-                recap.createdAt = Int32(Date().timeIntervalSince1970)
-                subscriber.putNext(.done(recap))
-                subscriber.putCompletion()
-                return EmptyDisposable
-            }
-            |> runOn(Queue.concurrentDefaultQueue())
-        }
-        let chat = counted[samples.count]
-        let accountId = context.account.peerId.toInt64()
-        let progress: Signal<Progress, NoError> = .single(.counting(0.5 + 0.5 * Double(samples.count) / Double(sampleCount)))
-        let next: Signal<Progress, NoError> = RealGramAIHistory.searchChat(context: context, peerId: chat.peerId, query: "", fromId: nil, minDate: period.minDate, maxDate: period.maxDate, limit: RealGramRecapCounter.sampledMessages)
+        self.state = .looking(Double(index) / Double(peers.count))
+        let peer = peers[index]
+        self.work.set((context.engine.messages.realGramMessageCount(peerId: peer.id, minDate: self.minDate, maxDate: self.maxDate - 1)
         |> take(1)
-        |> mapToSignal { messages -> Signal<Progress, NoError> in
-            let read = messages.sorted(by: { $0.index < $1.index }).map { message -> RealGramRecap.Message in
-                let isOwn = !message.flags.contains(.Incoming)
-                let isAutomatic = isOwn && RealGramAIAutoReplyLog.shared.contains(accountPeerId: accountId, peerId: chat.peerId.toInt64(), text: message.text)
-                return RealGramRecap.Message(timestamp: message.timestamp, isOwn: isOwn, text: message.text, isAutomatic: isAutomatic)
-            }
-            return RealGramRecapCounter.readNext(context: context, period: period, counted: counted, samples: samples + [(title: chat.title, messages: read)])
+        |> deliverOnMainQueue).startStrict(next: { [weak self] count in
+            // A chat the server did not count is still read.
+            let chat = Chat(peerId: peer.id, title: peer.title, expected: count ?? 0)
+            self?.look(peers: peers, index: index + 1, found: count == 0 ? found : found + [chat])
+        }))
+    }
+
+    private func readChat() {
+        guard let chat = self.pending.first else {
+            self.finish()
+            return
         }
-        return progress |> then(next)
+        self.messages = []
+        self.retries = 0
+        self.readPage(chat: chat, offsetId: 0)
+    }
+
+    private func readPage(chat: Chat, offsetId: Int32) {
+        guard let context = self.context else {
+            return
+        }
+        self.state = .reading(read: self.readBefore + self.messages.count, total: max(self.total, self.readBefore + self.messages.count))
+        let askedAt = CFAbsoluteTimeGetCurrent()
+        self.work.set((context.engine.messages.realGramHistoryPage(peerId: chat.peerId, offsetId: offsetId, offsetDate: offsetId == 0 ? self.maxDate : 0)
+        |> take(1)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] page in
+            guard let self else {
+                return
+            }
+            guard let page else {
+                self.retries += 1
+                if self.retries > RealGramRecapCounter.maxRetries {
+                    if CFAbsoluteTimeGetCurrent() - askedAt > 30.0 {
+                        // No connection: what is counted is kept, and the count goes on from here later.
+                        self.pending = []
+                        self.messages = []
+                        self.state = .failed
+                    } else {
+                        // The server refuses this chat: it is left as read.
+                        self.chatRead(chat, isComplete: false)
+                    }
+                } else {
+                    self.work.set((Signal<Void, NoError>.single(Void())
+                    |> delay(Double(self.retries) * 2.0, queue: Queue.mainQueue())).startStrict(next: { [weak self] _ in
+                        self?.readPage(chat: chat, offsetId: offsetId)
+                    }))
+                }
+                return
+            }
+            self.retries = 0
+            var reachedStart = page.nextOffsetId == nil
+            for entry in page.entries {
+                if entry.timestamp < self.minDate {
+                    reachedStart = true
+                } else if entry.timestamp < self.maxDate {
+                    // Only the user's own words are needed.
+                    let isOwnText = entry.isOwn && !entry.isForwarded
+                    let isAutomatic = isOwnText && !entry.text.isEmpty && RealGramAIAutoReplyLog.shared.contains(accountPeerId: self.accountId, peerId: chat.peerId.toInt64(), text: entry.text)
+                    self.messages.append(RealGramRecap.Message(timestamp: entry.timestamp, isOwn: entry.isOwn, kind: entry.kind, duration: entry.duration, text: isOwnText ? entry.text : "", isAutomatic: isAutomatic))
+                }
+            }
+            if let next = page.nextOffsetId, !reachedStart, offsetId == 0 || next < offsetId {
+                self.readPage(chat: chat, offsetId: next)
+            } else {
+                self.chatRead(chat, isComplete: true)
+            }
+        }))
+    }
+
+    private func chatRead(_ chat: Chat, isComplete: Bool) {
+        self.pending.removeFirst()
+        let messages = Array(self.messages.reversed())
+        self.messages = []
+        self.readBefore += messages.count
+        let tally = self.tally
+        let url = self.tallyURL
+        let counted: Signal<RealGramRecapTally, NoError> = Signal { subscriber in
+            var tally = tally
+            tally.add(peerId: chat.peerId.toInt64(), title: chat.title, messages: messages, isComplete: isComplete)
+            if let url, let data = try? JSONEncoder().encode(tally) {
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: url, options: .atomic)
+            }
+            subscriber.putNext(tally)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        |> runOn(Queue.concurrentDefaultQueue())
+        self.work.set((counted
+        |> deliverOnMainQueue).startStrict(next: { [weak self] tally in
+            self?.tally = tally
+            self?.readChat()
+        }))
+    }
+
+    private func finish() {
+        let recap = self.tally.finished(at: Int32(Date().timeIntervalSince1970))
+        if recap.total > 0, let data = try? JSONEncoder().encode(recap) {
+            RealGramSettings.sharedDefaults().set(data, forKey: self.key)
+        }
+        self.removeTally()
+        self.tally = RealGramRecapTally(year: self.year)
+        self.state = .done(recap)
+    }
+
+    private func removeTally() {
+        if let url = self.tallyURL {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 }

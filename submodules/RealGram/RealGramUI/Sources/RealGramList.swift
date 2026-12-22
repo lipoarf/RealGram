@@ -13,6 +13,10 @@ import RealGramCore
 /// A row of RealGram's plainer settings screens: what it shows and an id its screen knows it by.
 struct RealGramListRow: Equatable {
     enum Kind: Equatable {
+        /// The screen's top; its buttons are taps with their own ids.
+        case hero(RealGramHero)
+        /// A small label with a text of any length under it, as in a profile.
+        case info(String, String)
         case header(String)
         case footer(String)
         case peer(EnginePeer, detail: String, label: String)
@@ -66,6 +70,14 @@ private struct RealGramListEntry: ItemListNodeEntry {
         let arguments = arguments as! RealGramListArguments
         let id = self.row.id
         switch self.row.kind {
+        case let .hero(hero):
+            return RealGramHeroItem(presentationData: presentationData, context: arguments.context, hero: hero, sectionId: self.section, tap: { id in
+                arguments.tap(id)
+            })
+        case let .info(label, text):
+            return ItemListTextWithLabelItem(presentationData: presentationData, label: label, text: text, style: .blocks, enabledEntityTypes: [], multiline: true, sectionId: self.section, action: {
+                arguments.tap(id)
+            })
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .footer(text):
@@ -108,11 +120,14 @@ private struct RealGramListEntry: ItemListNodeEntry {
     }
 }
 
-/// A screen of such rows, one array a section.
-func realGramListController(context: AccountContext, title: (String, String), arguments: RealGramListArguments, done: (() -> Void)? = nil, sections: Signal<[[RealGramListRow]], NoError>) -> ItemListController {
+/// A screen of such rows, one array a section. `hero` puts a big icon, the title and a line about the screen on top.
+func realGramListController(context: AccountContext, title: (String, String), hero: (symbol: String, colors: [UIColor], text: (String, String))? = nil, arguments: RealGramListArguments, done: (() -> Void)? = nil, sections: Signal<[[RealGramListRow]], NoError>) -> ItemListController {
     let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, sections)
     |> map { presentationData, sections -> (ItemListControllerState, (ItemListNodeState, Any)) in
         var entries: [RealGramListEntry] = []
+        if let hero {
+            entries.append(RealGramListEntry(section: 0, index: 0, row: RealGramListRow("realgram.hero", .hero(RealGramHero(picture: .icon(hero.symbol, hero.colors), title: RealGramStrings.t(presentationData, title.0, title.1), text: RealGramStrings.t(presentationData, hero.text.0, hero.text.1))))))
+        }
         for (section, rows) in sections.enumerated() {
             for row in rows {
                 entries.append(RealGramListEntry(section: ItemListSectionId(section), index: entries.count, row: row))
@@ -160,11 +175,16 @@ func realGramOneLine(_ text: String) -> String {
     return String(text.replacingOccurrences(of: "\n", with: " ").prefix(200))
 }
 
-func realGramOpenChat(context: AccountContext, from controller: ViewController?, peer: EnginePeer) {
+/// `text` is put into the chat's input, not sent.
+func realGramOpenChat(context: AccountContext, from controller: ViewController?, peer: EnginePeer, text: String? = nil) {
     guard let navigationController = controller?.navigationController as? NavigationController else {
         return
     }
-    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer)))
+    let input = text.map { text -> ChatTextInputState in
+        let length = (text as NSString).length
+        return ChatTextInputState(inputText: NSAttributedString(string: text), selectionRange: length ..< length)
+    }
+    context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer), updateTextInputState: input))
 }
 
 /// One text to write or change; Done saves it.

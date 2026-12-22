@@ -8,6 +8,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 private final class RealGramAISettingsArguments {
     let update: ((inout RealGramAIConfig) -> Void) -> Void
@@ -39,6 +40,7 @@ private enum RealGramAISettingsSection: Int32 {
 }
 
 private enum RealGramAISettingsEntry: ItemListNodeEntry {
+    case hero(RealGramHero)
     case connectionHeader(String)
     case endpoint(String, String)
     case model(String, String)
@@ -72,7 +74,7 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .connectionHeader, .endpoint, .model, .apiKey, .test, .connectionFooter:
+        case .hero, .connectionHeader, .endpoint, .model, .apiKey, .test, .connectionFooter:
             return RealGramAISettingsSection.connection.rawValue
         case .behaviourHeader, .confirmBeforeSending, .autoReplySignature, .behaviourFooter:
             return RealGramAISettingsSection.behaviour.rawValue
@@ -89,6 +91,8 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .hero:
+            return -1
         case .connectionHeader:
             return 0
         case .endpoint:
@@ -149,6 +153,8 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramAISettingsArguments
         switch self {
+        case let .hero(hero):
+            return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
         case let .connectionHeader(text), let .behaviourHeader(text), let .contextHeader(text), let .memoryHeader(text), let .personaHeader(text), let .autoReplyHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .connectionFooter(text), let .behaviourFooter(text), let .contextFooter(text), let .memoryFooter(text), let .personaFooter(text), let .autoReplyFooter(text):
@@ -214,6 +220,7 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
         return RealGramStrings.t(presentationData, russian, english)
     }
     var entries: [RealGramAISettingsEntry] = []
+    entries.append(.hero(RealGramHero(picture: .icon("sparkles", RealGramIcons.aiColors), title: t("Настройки ИИ", "AI Settings"), text: t("Подключение, поведение и характер вашего ИИ.", "Your AI's connection, behaviour and character."))))
     entries.append(.connectionHeader(t("ПОДКЛЮЧЕНИЕ", "CONNECTION")))
     entries.append(.endpoint(t("Адрес", "Address"), config.endpoint))
     entries.append(.model(t("Модель", "Model"), config.model))

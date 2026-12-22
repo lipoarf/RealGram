@@ -58,6 +58,7 @@ private final class RealGramAutopilotListArguments {
 }
 
 private enum RealGramAutopilotListEntry: ItemListNodeEntry {
+    case hero(RealGramHero)
     case header(String)
     case channel(Int32, Int64, String, String)
     case add(String)
@@ -69,6 +70,8 @@ private enum RealGramAutopilotListEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case .hero:
+            return -1
         case .header:
             return 0
         case let .channel(index, _, _, _):
@@ -87,6 +90,8 @@ private enum RealGramAutopilotListEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramAutopilotListArguments
         switch self {
+        case let .hero(hero):
+            return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
         case let .header(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .channel(_, peerId, title, label):
@@ -148,6 +153,7 @@ public func realGramAutopilotController(context: AccountContext) -> ViewControll
             return RealGramStrings.t(presentationData, russian, english)
         }
         var entries: [RealGramAutopilotListEntry] = []
+        entries.append(.hero(RealGramHero(picture: .icon("wand.and.stars", RealGramIcons.aiColors), title: t("Автопилот каналов", "Channel Autopilot"), text: t("ИИ готовит посты для ваших каналов по расписанию.", "The AI prepares posts for your channels on schedule."))))
         if !channels.isEmpty {
             entries.append(.header(t("КАНАЛЫ", "CHANNELS")))
         }

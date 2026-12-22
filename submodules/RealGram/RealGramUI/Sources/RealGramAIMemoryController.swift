@@ -9,6 +9,7 @@ import LocalizedPeerData
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 private func realGramNoteRow(context: AccountContext, index: Int, note: RealGramAIMemory.Note) -> RealGramListRow {
     var text = note.text
@@ -153,7 +154,7 @@ public func realGramAIMemoryController(context: AccountContext) -> ViewControlle
         }
         return result
     }
-    let controller = realGramListController(context: context, title: ("Память ИИ", "AI Memory"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Память ИИ", "AI Memory"), hero: ("bookmark.fill", RealGramIcons.pink, ("Что ИИ запомнил о вас и ваших чатах. Всё можно изменить или стереть.", "What the AI remembers of you and your chats. All of it can be changed or erased.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }
@@ -217,7 +218,7 @@ public func realGramAIChatMemoryController(context: AccountContext, peerId: Engi
         }
         return result
     }
-    let controller = realGramListController(context: context, title: ("Память о чате", "Chat Memory"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Память о чате", "Chat Memory"), hero: ("bookmark.fill", RealGramIcons.pink, ("Что ИИ знает об этом чате и человеке.", "What the AI knows of this chat and the person.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

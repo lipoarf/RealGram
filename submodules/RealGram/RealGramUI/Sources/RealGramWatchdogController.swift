@@ -9,6 +9,7 @@ import PresentationDataUtils
 import ItemListUI
 import AccountContext
 import RealGramCore
+import RealGramIcons
 
 /// Watches every incoming message, muted chats included, for what the user asked to be told of
 /// (`RealGramWatchdogStore`). Each message is looked through on the phone for the rule's words; only the ones that
@@ -340,7 +341,7 @@ public func realGramWatchdogController(context: AccountContext) -> ViewControlle
         }
         return result
     }
-    let controller = realGramListController(context: context, title: ("Сторож", "Watchdog"), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Сторож", "Watchdog"), hero: ("binoculars.fill", RealGramIcons.orange, ("Следит за чатами и каналами и сообщает, когда появится то, что вы ждёте.", "Watches chats and channels and tells you when what you wait for appears.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

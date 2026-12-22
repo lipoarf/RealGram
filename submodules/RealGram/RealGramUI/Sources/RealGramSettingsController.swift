@@ -104,6 +104,7 @@ private enum RealGramSettingsSection: Int32 {
 }
 
 private enum RealGramSettingsEntry: ItemListNodeEntry {
+    case hero(RealGramHero)
     case page(RealGramSettingsPage, String, String)
     case backupFooter(String)
     case updates(String, String)
@@ -164,7 +165,7 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return page.section.rawValue
         case .backupFooter:
             return RealGramSettingsSection.backup.rawValue
-        case .updates:
+        case .hero, .updates:
             return RealGramSettingsSection.updates.rawValue
         case .aiHeader, .aiAssistant, .aiSettings, .autopilot, .aiFooter:
             return RealGramSettingsSection.ai.rawValue
@@ -195,6 +196,8 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return 10_000 + page.rawValue
         case .backupFooter:
             return 20_000
+        case .hero:
+            return -30
         case .updates:
             return -20
         case .aiHeader:
@@ -301,6 +304,8 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! RealGramSettingsControllerArguments
         switch self {
+        case let .hero(hero):
+            return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
         case let .aiHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
         case let .aiFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .backupFooter(text), let .credit(text):
@@ -419,6 +424,7 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
         return RealGramStrings.t(presentationData, russian, english)
     }
 
+    entries.append(.hero(RealGramHero(picture: .icon("R", RealGramIcons.violet), title: "RealGram", text: t("Версия \(RealGramRelease.current.version)", "Version \(RealGramRelease.current.version)"))))
     entries.append(.updates(t("Обновления", "Updates"), RealGramUpdates.shared.available.map { t("Вышла \($0.release.version)", "\($0.release.version) is out") } ?? RealGramRelease.current.version))
 
     entries.append(.aiHeader(t("ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ", "ARTIFICIAL INTELLIGENCE")))

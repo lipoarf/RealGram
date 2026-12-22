@@ -127,4 +127,31 @@ public extension TelegramEngine.Messages {
             return result
         }
     }
+
+    /// RealGram: how many messages of a chat the server counts since `minDate` (until `maxDate`); nil when it does not
+    /// answer in 20 s.
+    func realGramMessageCount(peerId: EnginePeer.Id, minDate: Int32?, maxDate: Int32?) -> Signal<Int?, NoError> {
+        return self.searchMessages(location: .peer(peerId: peerId, fromId: nil, tags: nil, reactions: nil, threadId: nil, minDate: minDate, maxDate: maxDate), query: "", state: nil, limit: 1)
+        |> take(1)
+        |> map { result, _ -> Int? in
+            return Int(result.totalCount)
+        }
+        |> timeout(20.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(nil))
+    }
+
+    /// RealGram: keeps translations made by the user's own AI on the messages, where Telegram keeps its own.
+    func realGramStoreTranslations(_ translations: [EngineMessage.Id: (text: String, entities: [MessageTextEntity])], toLang: String) -> Signal<Never, NoError> {
+        return self.account.postbox.transaction { transaction -> Void in
+            for (messageId, translation) in translations {
+                let updatedAttribute = TranslationMessageAttribute(text: translation.text, entities: translation.entities, toLang: toLang)
+                transaction.updateMessage(messageId, update: { currentMessage in
+                    let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
+                    var attributes = currentMessage.attributes.filter { !($0 is TranslationMessageAttribute) }
+                    attributes.append(updatedAttribute)
+                    return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
+                })
+            }
+        }
+        |> ignoreValues
+    }
 }

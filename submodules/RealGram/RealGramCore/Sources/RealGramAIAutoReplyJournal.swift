@@ -10,6 +10,8 @@ public final class RealGramAIAutoReplyJournal: @unchecked Sendable {
         /// Left to the user.
         case handoff
         case error
+        /// Answered the other person, who had called the AI themselves (`RealGramGuestAI`).
+        case guest
     }
 
     public struct Entry: Codable, Equatable {

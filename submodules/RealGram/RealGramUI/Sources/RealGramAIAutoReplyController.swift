@@ -144,7 +144,7 @@ private func realGramJournalText(_ context: AccountContext, _ entry: RealGramAIA
     switch entry.kind {
     case .sent:
         return realGramText(context, "Ответил: ", "Replied: ") + entry.text
-    case .skipped, .handoff, .error:
+    case .skipped, .handoff, .error, .guest:
         return entry.text.prefix(1).uppercased() + String(entry.text.dropFirst())
     }
 }

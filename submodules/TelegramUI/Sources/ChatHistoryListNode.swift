@@ -23,6 +23,7 @@ import ChatPresentationInterfaceState
 import TelegramNotices
 import ChatControllerInteraction
 import TranslateUI
+import RealGramUI
 import ChatHistoryEntry
 import ChatOverscrollControl
 import ChatInputPanelNode
@@ -1291,7 +1292,14 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
         self.translationProcessingManager.process = { [weak self, weak context] messageIds in
             if let context, let translationLang = self?.translationLang {
-                let _ = translateMessageIds(context: context, messageIds: Array(messageIds.map(\.messageId)), fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
+                let ids = Array(messageIds.map(\.messageId))
+                if let peerId = ids.first?.peerId, realGramIncomingTranslation(context: context, peerId: peerId) != nil {
+                    RealGramTranslator.translate(context: context, messageIds: ids, toLang: translationLang.toLang, fallback: { ids in
+                        let _ = translateMessageIds(context: context, messageIds: ids, fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
+                    })
+                    return
+                }
+                let _ = translateMessageIds(context: context, messageIds: ids, fromLang: translationLang.fromLang, toLang: translationLang.toLang).startStandalone()
             }
         }
         self.factCheckProcessingManager.process = { [weak context] messageIds in
@@ -2121,7 +2129,17 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         
         let translationState: Signal<ChatTranslationState?, NoError>
         if let peerId = chatLocation.peerId, peerId.namespace != Namespaces.Peer.SecretChat && peerId != context.account.peerId && subject != .scheduledMessages {
-            translationState = chatTranslationState(context: context, peerId: peerId, threadId: self.chatLocation.threadId)
+            // RealGram: a chat its AI translates is shown translated, whatever Telegram's own translation says.
+            translationState = combineLatest(
+                chatTranslationState(context: context, peerId: peerId, threadId: self.chatLocation.threadId),
+                realGramIncomingTranslationSignal(context: context, peerId: peerId)
+            )
+            |> map { state, realGramTranslation -> ChatTranslationState? in
+                if let realGramTranslation {
+                    return ChatTranslationState(baseLang: realGramTranslation.toLang, fromLang: realGramTranslation.fromLang, timestamp: nil, toLang: realGramTranslation.toLang, isEnabled: true)
+                }
+                return state
+            }
         } else {
             translationState = .single(nil)
         }
@@ -2482,7 +2500,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 )
                 
                 var translateToLanguage: (fromLang: String, toLang: String)?
-                if let translationState, (isPremium || autoTranslate)  && translationState.isEnabled {
+                let isRealGramTranslation = chatLocation.peerId.flatMap { realGramIncomingTranslation(context: context, peerId: $0) } != nil
+                if let translationState, (isPremium || autoTranslate || isRealGramTranslation)  && translationState.isEnabled {
                     var languageCode = translationState.toLang ?? chatPresentationData.strings.baseLanguageCode
                     let rawSuffix = "-raw"
                     if languageCode.hasSuffix(rawSuffix) {

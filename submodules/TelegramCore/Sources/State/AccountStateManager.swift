@@ -280,6 +280,10 @@ public final class AccountStateManager {
             return self.eventHub.notificationMessages
         }
         
+        var realGramIncomingMessages: Signal<[Message], NoError> {
+            return self.eventHub.realGramIncomingMessages
+        }
+        
         public var reactionNotifications: Signal<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)], NoError> {
             return self.eventHub.reactionNotifications
         }
@@ -1243,6 +1247,13 @@ public final class AccountStateManager {
     public var notificationMessages: Signal<[([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], NoError> {
         return self.impl.signalWith { impl, subscriber in
             return impl.notificationMessages.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
+        }
+    }
+    
+    /// RealGram: every incoming message as it is stored, the ones of muted chats included.
+    public var realGramIncomingMessages: Signal<[Message], NoError> {
+        return self.impl.signalWith { impl, subscriber in
+            return impl.realGramIncomingMessages.start(next: subscriber.putNext, error: subscriber.putError, completed: subscriber.putCompletion)
         }
     }
     

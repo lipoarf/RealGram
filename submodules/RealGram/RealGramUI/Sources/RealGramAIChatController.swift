@@ -77,6 +77,9 @@ final class RealGramAIChatSession {
     private var nextId: Int32 = 1
     private var busyEntryId: Int32?
     private var pendingConfirmation: ((Bool) -> Void)?
+    /// Hears every finished answer and every "send it?", for the voice conversation, which also asks for answers short
+    /// enough to listen to.
+    var onAnswer: ((String) -> Void)?
 
     private var defaultsKey: String {
         return "realgram.ai.chat.\(self.key)"
@@ -124,6 +127,7 @@ final class RealGramAIChatSession {
             self.append(isUser: false, text: question, isStatus: false)
             self.pendingConfirmation = completion
             self.publish(save: true)
+            self.onAnswer?(question)
         }
         self.publish(save: false)
     }
@@ -153,7 +157,7 @@ final class RealGramAIChatSession {
 
     private func isYes(_ text: String) -> Bool {
         let normalized = text.lowercased().trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        return ["да", "ага", "ок", "окей", "отправь", "отправляй", "давай", "yes", "ok", "okay", "send", "go", "y", "+"].contains(normalized)
+        return ["да", "ага", "ок", "окей", "отправь", "отправляй", "давай", "да отправь", "да отправляй", "да давай", "yes send it", "send it", "yes", "ok", "okay", "send", "go", "y", "+"].contains(normalized)
     }
 
     func delete(ids: Set<Int32>) {
@@ -209,7 +213,8 @@ final class RealGramAIChatSession {
     }
 
     private func startAgent(text: String) {
-        self.agent.send(text, onPartial: { [weak self] partial in
+        let request = self.onAnswer == nil ? text : text + "\n\n(Said aloud, and your answer will be read aloud: one to three short spoken sentences, no lists, links or Markdown. Speech recognition may have misheard a word.)"
+        self.agent.send(request, onPartial: { [weak self] partial in
             guard let self, let id = self.busyEntryId, let index = self.entries.firstIndex(where: { $0.id == id }) else {
                 return
             }
@@ -244,6 +249,9 @@ final class RealGramAIChatSession {
             }
             self.busyEntryId = nil
             self.publish(save: true)
+            if self.pendingConfirmation == nil {
+                self.onAnswer?(answer)
+            }
         })
     }
 }

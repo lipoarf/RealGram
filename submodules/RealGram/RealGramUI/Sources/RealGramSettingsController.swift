@@ -35,6 +35,11 @@ private enum RealGramSettingsPage: Int32 {
     case digest = -89
     case autoReply = -88
     case memory = -87
+    case voice = -86
+    case guest = -85
+    case watchdog = -84
+    case translation = -83
+    case recap = -82
     case archive = 241
     case storage = 242
     case background = 361
@@ -42,7 +47,7 @@ private enum RealGramSettingsPage: Int32 {
 
     var section: RealGramSettingsSection {
         switch self {
-        case .digest, .autoReply, .memory:
+        case .digest, .autoReply, .memory, .voice, .guest, .watchdog, .translation, .recap:
             return .ai
         case .archive, .storage:
             return .messages
@@ -61,6 +66,16 @@ private enum RealGramSettingsPage: Int32 {
             return RealGramIcons.autoReplySettingsIcon
         case .memory:
             return RealGramIcons.memorySettingsIcon
+        case .voice:
+            return RealGramIcons.voiceSettingsIcon
+        case .guest:
+            return RealGramIcons.guestSettingsIcon
+        case .watchdog:
+            return RealGramIcons.watchdogSettingsIcon
+        case .translation:
+            return RealGramIcons.translationSettingsIcon
+        case .recap:
+            return RealGramIcons.recapSettingsIcon
         case .archive:
             return RealGramIcons.archiveSettingsIcon
         case .storage:
@@ -412,6 +427,11 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     let autoReplyCount = RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId).count
     entries.append(.page(.autoReply, t("Автоответы", "Auto-Replies"), RealGramAISettings.shared.isAutoReplyPaused ? t("Стоп", "Stopped") : (autoReplyCount == 0 ? t("Выкл.", "Off") : t("Чатов: \(autoReplyCount)", "Chats: \(autoReplyCount)"))))
     entries.append(.page(.memory, t("Память ИИ", "AI Memory"), ""))
+    entries.append(.page(.voice, t("Говорить с ИИ", "Talk to the AI"), ""))
+    entries.append(.page(.guest, t("ИИ для собеседника", "AI for Others"), ""))
+    entries.append(.page(.watchdog, t("Сторож", "Watchdog"), ""))
+    entries.append(.page(.translation, t("Живой перевод", "Live Translation"), ""))
+    entries.append(.page(.recap, t("Итоги года", "Year in Review"), ""))
     entries.append(.aiSettings(t("Настройки ИИ", "AI Settings"), aiConfig.isReady ? t("Готов", "Ready") : t("Нужен ключ", "Key needed")))
     entries.append(.autopilot(t("Автопилот канала", "Channel Autopilot")))
     entries.append(.aiFooter(t("Ассистент читает чаты, пишет людям от вашего имени, пересказывает переписки и отвечает сам в выбранных чатах. В чате: долгое нажатие на сообщение ▸ «ИИ». В профиле: «…» ▸ «ИИ-автоответ».", "The assistant reads chats, writes to people for you, sums up conversations and answers by itself in the chats you choose. In a chat: long-press a message ▸ AI. In a profile: … ▸ AI Auto-Reply.")))
@@ -519,6 +539,16 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
             pushControllerImpl?(realGramAIAutoReplyController(context: context))
         case .memory:
             pushControllerImpl?(realGramAIMemoryController(context: context))
+        case .voice:
+            pushControllerImpl?(realGramVoiceController(context: context))
+        case .guest:
+            pushControllerImpl?(realGramGuestAIController(context: context))
+        case .watchdog:
+            pushControllerImpl?(realGramWatchdogController(context: context))
+        case .translation:
+            pushControllerImpl?(realGramTranslationChatsController(context: context))
+        case .recap:
+            pushControllerImpl?(realGramRecapController(context: context))
         case .archive:
             pushControllerImpl?(realGramArchiveController(context: context))
         case .storage:

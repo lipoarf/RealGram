@@ -320,4 +320,41 @@ final class RealGramMemoryTests: XCTestCase {
         XCTAssertEqual(target.string(forKey: "realgram.ai.apiKey"), "mine")
         XCTAssertFalse(RealGramBackup.restore(Data("no".utf8), defaults: target))
     }
+
+    func testGuestCommands() {
+        XCTAssertEqual(RealGramGuestAI.command("/ии реши 2+2"), .ask("реши 2+2"))
+        XCTAssertEqual(RealGramGuestAI.command("ИИ, помоги"), .ask("помоги"))
+        XCTAssertEqual(RealGramGuestAI.command("/ai"), .ask(""))
+        XCTAssertEqual(RealGramGuestAI.command("/ии стоп"), .stop)
+        XCTAssertEqual(RealGramGuestAI.command("/стоп"), .stop)
+        XCTAssertNil(RealGramGuestAI.command("ии это круто"))
+        XCTAssertNil(RealGramGuestAI.command("/aim"))
+        XCTAssertNil(RealGramGuestAI.command("ИИ-помощник\nОтвет"))
+    }
+
+    func testWatchdogMatchesWordBeginnings() {
+        XCTAssertTrue(RealGramWatchdogStore.matches("Билеты в продаже!", stems: ["билет"]))
+        XCTAssertFalse(RealGramWatchdogStore.matches("перебилетил", stems: ["билет"]))
+        XCTAssertTrue(RealGramWatchdogStore.matches("Ёлка куплена", stems: ["елк"]))
+        XCTAssertFalse(RealGramWatchdogStore.matches("что угодно", stems: []))
+        XCTAssertEqual(RealGramWatchdogStore.fallbackStems("сообщи, если появятся билеты"), ["билет"])
+    }
+
+    func testRecapCounts() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var recap = RealGramRecap(year: 2026)
+        var messages: [RealGramRecap.Message] = []
+        for index in 0 ..< 12 {
+            messages.append(RealGramRecap.Message(timestamp: Int32(36000 + index * 60), isOwn: index % 2 == 0, text: "картошка 😂", isAutomatic: false))
+        }
+        messages.append(RealGramRecap.Message(timestamp: 36000 + 86400, isOwn: true, text: "привет", isAutomatic: true))
+        recap.add(samples: [(title: "А", messages: messages)], calendar: calendar)
+        XCTAssertEqual(recap.startedByUser, 1)
+        XCTAssertEqual(recap.sampleSent, 7)
+        XCTAssertEqual(recap.longest?.count, 12)
+        XCTAssertEqual(recap.hours[10], 6)
+        XCTAssertEqual(recap.words.first?.text, "картошка")
+        XCTAssertEqual(recap.emoji.first?.count, 6)
+    }
 }

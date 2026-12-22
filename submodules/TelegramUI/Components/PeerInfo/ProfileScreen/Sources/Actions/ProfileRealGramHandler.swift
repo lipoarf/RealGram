@@ -10,7 +10,7 @@ import RealGramCore
 import RealGramUI
 
 /// RealGram's items at the end of a profile's More menu: the AI assistant about this chat, the AI's auto-reply (private
-/// chats), the chat's kept deleted messages and its ID.
+/// chats), the person's card, the AI they may call, live translation, the chat's kept deleted messages and its ID.
 func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id) -> [ProfileMenuEntry] {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = RealGramStrings.s(presentationData)
@@ -20,8 +20,15 @@ func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id) 
         let isOn = RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64())
         let title = isOn ? RealGramStrings.t(presentationData, "Выключить ИИ-автоответ", "Turn AI Auto-Reply Off") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply")
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: title, icon: "Reply"), action: .realGram("autoReply"))))
+        let guestIsOn = RealGramGuestAI.shared.isEnabled(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64())
+        let guestTitle = guestIsOn ? RealGramStrings.t(presentationData, "Остановить ИИ для собеседника", "Stop AI for Them") : RealGramStrings.t(presentationData, "ИИ для собеседника", "AI for Them")
+        entries.append(.item(ProfileMenuItem(kind: .realGram(title: guestTitle, icon: "Bots"), action: .realGram("guestAI"))))
+        entries.append(.item(ProfileMenuItem(kind: .realGram(title: RealGramStrings.t(presentationData, "Карточка человека", "Person Card"), icon: "User"), action: .realGram("card"))))
     }
     if peerId.namespace != Namespaces.Peer.SecretChat {
+        if peerId != context.account.peerId {
+            entries.append(.item(ProfileMenuItem(kind: .realGram(title: RealGramStrings.t(presentationData, "Живой перевод", "Live Translation"), icon: "Translate"), action: .realGram("translation"))))
+        }
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: strings.deletedMessages, icon: "Delete"), action: .realGram("deleted"))))
     }
     entries.append(.item(ProfileMenuItem(kind: .realGram(title: strings.copyPeerId, icon: "Copy"), action: .realGram("copyId"))))
@@ -55,6 +62,13 @@ final class ProfileRealGramHandler: ProfileActionHandler {
                 text += " " + RealGramStrings.t(presentationData, "Добавьте ключ: Настройки ▸ RealGram ▸ Настройки ИИ.", "Add a key: Settings ▸ RealGram ▸ AI Settings.")
             }
             environment.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+        case "guestAI":
+            let text = realGramToggleGuestAI(context: context, peerId: peerId)
+            environment.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+        case "card":
+            environment.push(realGramPersonCardController(context: context, peerId: peerId))
+        case "translation":
+            environment.push(realGramTranslationController(context: context, peerId: peerId))
         case "deleted":
             environment.push(realGramDeletedMessagesController(context: context, peerId: peerId))
         case "copyId":

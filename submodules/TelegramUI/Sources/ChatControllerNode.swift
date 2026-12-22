@@ -70,6 +70,7 @@ import ChatSearchNavigationContentNode
 import GroupCallHeaderPanelComponent
 import PresentationDataUtils
 import TextProcessingScreen
+import RealGramUI
 import Pasteboard
 import UndoUI
 import BrowserUI
@@ -440,6 +441,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     var requestUpdateInterfaceState: (ContainedViewLayoutTransition, Bool, (ChatPresentationInterfaceState) -> ChatPresentationInterfaceState) -> Void = { _, _, _ in }
     /// Hands the messages over to be sent: false when the chat refused them, nothing enqueued (slow mode's one message at a
     /// time, a business link's one message, nowhere to send them).
+    private let realGramTranslationDisposable = MetaDisposable()
+    private var realGramIsTranslating = false
     var sendMessages: ([EnqueueMessage], Bool?, Int32?, Int32?, Bool, Bool) -> Bool = { _, _, _, _, _, _ in return false }
     var displayAttachmentMenu: () -> Void = { }
     var paste: (ChatTextInputPanelPasteData) -> Void = { _ in }
@@ -1336,6 +1339,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     deinit {
+        self.realGramTranslationDisposable.dispose()
         self.companionSettingsDisposable?.dispose()
         self.interactiveEmojisDisposable?.dispose()
         self.openStickersDisposable?.dispose()
@@ -5544,7 +5548,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         }
     }
 
-    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, completion: @escaping () -> Void = {}) {
+    func sendCurrentMessage(silentPosting: Bool? = nil, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false, messageEffect: ChatSendMessageEffect? = nil, sendWithoutFormatting: Bool = false, realGramTranslated: ChatTextInputState? = nil, completion: @escaping () -> Void = {}) {
         guard let textInputPanelNode = self.inputPanelNode as? ChatTextInputPanelNode else {
             return
         }
@@ -5575,6 +5579,48 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 return
             }
             
+            // RealGram: in a chat translated live the text is translated first and sent then. It stays in the field
+            // meanwhile, so nothing is lost when the translation fails.
+            if let realGramTranslated {
+                effectivePresentationInterfaceState = effectivePresentationInterfaceState.updatedInterfaceState { $0.withUpdatedEffectiveInputState(realGramTranslated) }
+            } else if effectivePresentationInterfaceState.interfaceState.editMessage == nil, let peerId = self.chatLocation.peerId {
+                let sourceState = effectivePresentationInterfaceState.interfaceState.effectiveInputState
+                let sourceText = sourceState.inputText.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let language = realGramOutgoingLanguage(context: self.context, peerId: peerId, text: sourceText) {
+                    if self.realGramIsTranslating {
+                        return
+                    }
+                    self.realGramIsTranslating = true
+                    let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+                    self.controllerInteraction.displayUndo(.info(title: nil, text: RealGramStrings.t(presentationData, "Перевожу и отправляю…", "Translating and sending…"), timeout: 4.0, customUndoText: nil))
+                    let send: (ChatTextInputState) -> Void = { [weak self] state in
+                        self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, realGramTranslated: state, completion: completion)
+                    }
+                    self.realGramTranslationDisposable.set(RealGramTranslator.translateOutgoing(context: self.context, peerId: peerId, text: sourceText, language: language, completion: { [weak self] translation in
+                        guard let self else {
+                            return
+                        }
+                        self.realGramIsTranslating = false
+                        // Changed meanwhile: the user is still writing.
+                        guard let textInputPanelNode = self.textInputPanelNode, textInputPanelNode.inputTextState.inputText.string == sourceState.inputText.string else {
+                            self.controllerInteraction.displayUndo(.info(title: nil, text: RealGramStrings.t(presentationData, "Текст изменился, сообщение не отправлено. Нажмите «Отправить» ещё раз.", "The text has changed, so nothing was sent. Tap Send again."), timeout: 4.0, customUndoText: nil))
+                            return
+                        }
+                        if let translation {
+                            send(ChatTextInputState(inputText: NSAttributedString(string: translation)))
+                            return
+                        }
+                        self.controller?.present(textAlertController(context: self.context, title: nil, text: RealGramStrings.t(presentationData, "Перевести не получилось.", "The translation failed."), actions: [
+                            TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                            TextAlertAction(type: .defaultAction, title: RealGramStrings.t(presentationData, "Отправить как есть", "Send As Is"), action: {
+                                send(sourceState)
+                            })
+                        ]), in: .window(.root))
+                    }))
+                    return
+                }
+            }
+            
             var messages: [EnqueueMessage] = []
             
             let effectiveInputText: NSAttributedString
@@ -5599,7 +5645,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }
                     actions.append(contentsOf: [
                         TextAlertAction(type: .genericAction, title: strings.RichText_SendWithoutFormatting, action: { [weak self] in
-                            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: true, completion: completion)
+                            self?.sendCurrentMessage(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, postpone: postpone, messageEffect: messageEffect, sendWithoutFormatting: true, realGramTranslated: realGramTranslated, completion: completion)
                         }),
                         TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {})
                     ])

@@ -117,6 +117,7 @@ final class AuthorizedApplicationContext {
     private let loggedOutDisposable = MetaDisposable()
     private let inAppNotificationSettingsDisposable = MetaDisposable()
     private let notificationMessagesDisposable = MetaDisposable()
+    private let realGramIncomingMessagesDisposable = MetaDisposable()
     private let termsOfServiceUpdatesDisposable = MetaDisposable()
     private let termsOfServiceProceedToBotDisposable = MetaDisposable()
     private let watchNavigateToMessageDisposable = MetaDisposable()
@@ -303,6 +304,16 @@ final class AuthorizedApplicationContext {
         // RealGram: the auto-reply watches its chats' newest messages itself, so muted chats are answered too.
         RealGramAIVoice.transcriber = realGramTranscribeVoice
         RealGramAIAutoReply.shared.watch(context: context)
+        RealGramAIGuest.shared.watch(context: context)
+        self.realGramIncomingMessagesDisposable.set((context.account.stateManager.realGramIncomingMessages
+        |> deliverOnMainQueue).startStrict(next: { [weak context] messages in
+            guard let context else {
+                return
+            }
+            let messages = messages.map { EngineMessage($0) }
+            RealGramAIGuest.shared.handle(context: context, messages: messages)
+            RealGramWatchdog.shared.handle(context: context, messages: messages)
+        }))
         RealGramChannelAutopilot.shared.watch(context: context)
         RealGramStorage.start(context: context)
         RealGramUpdateManager.shared.start(context: context, present: { [weak self] controller in
@@ -891,6 +902,7 @@ final class AuthorizedApplicationContext {
         self.loggedOutDisposable.dispose()
         self.inAppNotificationSettingsDisposable.dispose()
         self.notificationMessagesDisposable.dispose()
+        self.realGramIncomingMessagesDisposable.dispose()
         self.termsOfServiceUpdatesDisposable.dispose()
         self.passcodeLockDisposable.dispose()
         self.passcodeStatusDisposable.dispose()

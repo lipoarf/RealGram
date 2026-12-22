@@ -305,6 +305,10 @@ public final class RealGramAIAutoReply {
             guard message.id.peerId.namespace == Namespaces.Peer.CloudUser, RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: accountPeerId.toInt64(), peerId: message.id.peerId.toInt64()) else {
                 continue
             }
+            // A call for the AI the other person may use is answered by that one.
+            if RealGramAIGuest.shared.command(accountPeerId: accountPeerId, message: message) != nil {
+                continue
+            }
             let key = Key(accountPeerId: accountPeerId, peerId: message.id.peerId)
             if !message.flags.contains(.Incoming) {
                 if let state = self.chats[key], state.phase != .idle, !self.isOwn(key: key, text: message.text) {
@@ -501,7 +505,7 @@ public final class RealGramAIAutoReply {
     private func unanswered(key: Key, state: ChatState, messages: [EngineMessage]) -> [EngineMessage] {
         var result: [EngineMessage] = []
         for message in messages.reversed() {
-            if message.realGramDeleted != nil {
+            if message.realGramDeleted != nil || RealGramAIGuest.shared.command(accountPeerId: key.accountPeerId, message: message) != nil {
                 continue
             }
             if message.flags.contains(.Incoming) {

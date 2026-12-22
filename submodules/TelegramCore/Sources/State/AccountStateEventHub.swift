@@ -60,6 +60,12 @@ final class AccountStateEventHub {
         return self.notificationMessagesPipe.signal()
     }
 
+    /// RealGram: every incoming message as it is stored, the ones of muted chats included.
+    private let realGramIncomingMessagesPipe = ValuePipe<[Message]>()
+    var realGramIncomingMessages: Signal<[Message], NoError> {
+        return self.realGramIncomingMessagesPipe.signal()
+    }
+
     private let reactionNotificationsPipe = ValuePipe<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)]>()
     var reactionNotifications: Signal<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)], NoError> {
         return self.reactionNotificationsPipe.signal()
@@ -228,8 +234,9 @@ final class AccountStateEventHub {
     /// result reaches `notificationMessages` on the queue and is followed there by `completed`, then hands the
     /// events that need no storage read to their pipes.
     func dispatch(_ events: AccountFinalStateEvents, completed: @escaping () -> Void) {
-        let signal = self.postbox.transaction { transaction -> [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] in
+        let signal = self.postbox.transaction { transaction -> ([([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], [Message]) in
             var messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] = []
+            let realGramIncoming = events.addedIncomingMessageIds.compactMap { transaction.getMessage($0) }
 
             for id in events.addedIncomingMessageIds {
                 let (messages, notify, _, _, threadData) = messagesForNotification(transaction: transaction, id: id, alwaysReturnMessage: false)
@@ -255,12 +262,15 @@ final class AccountStateEventHub {
                 }
                 messageList.append((wasScheduledMessages, .root, true, threadData))
             }
-            return messageList
+            return (messageList, realGramIncoming)
         }
 
         let _ = (signal
-        |> deliverOn(self.queue)).start(next: { [weak self] messages in
+        |> deliverOn(self.queue)).start(next: { [weak self] messages, realGramIncoming in
             if let strongSelf = self {
+                if !realGramIncoming.isEmpty {
+                    strongSelf.realGramIncomingMessagesPipe.putNext(realGramIncoming)
+                }
                 strongSelf.notificationMessagesPipe.putNext(messages)
             }
         }, completed: {

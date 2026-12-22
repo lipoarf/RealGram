@@ -12,7 +12,7 @@ public enum RealGramBackup {
         if !key.hasPrefix(RealGramBackup.prefix) || key == "realgram.ai.apiKey" || key == "realgram.ai.endpoint" {
             return false
         }
-        for excluded in ["realgram.ai.chat.", "realgram.ai.autoReplyJournal.", "realgram.ai.autoReplyLog.", "realgram.updates.", "realgram.pendingNotices", "realgram.storage."] where key.hasPrefix(excluded) {
+        for excluded in ["realgram.ai.chat.", "realgram.ai.autoReplyJournal.", "realgram.ai.autoReplyLog.", "realgram.updates.", "realgram.watchdog.hits.", "realgram.recap.", "realgram.card.", "realgram.pendingNotices", "realgram.storage."] where key.hasPrefix(excluded) {
             return false
         }
         return true

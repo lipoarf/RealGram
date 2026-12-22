@@ -3505,6 +3505,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             completionHandler([])
             return
         }
+        // RealGram: its own notices (the watchdog, a chat the AI hands back) show over the open app too.
+        if notification.request.identifier.hasPrefix("realgram-notice-") {
+            completionHandler([.banner, .list, .sound])
+            return
+        }
         
         let _ = (accountIdFromNotification(notification, sharedContext: self.sharedContextPromise.get())
         |> deliverOnMainQueue).start(next: { accountId in

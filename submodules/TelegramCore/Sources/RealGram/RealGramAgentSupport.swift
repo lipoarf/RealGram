@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import RealGramCore
 
 /// RealGram: the chats pinned on this device only (`RealGramLocalPins`), while unlimited pins are on.

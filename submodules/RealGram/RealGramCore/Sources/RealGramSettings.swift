@@ -21,6 +21,11 @@ public struct RealGramSettingsValues: Equatable {
     /// Notifications without push: RealGram stays alive in the background (silent audio), keeps its connection and
     /// posts a notification for each new message itself. A re-signed build gets no push from Telegram's servers.
     public var backgroundNotifications: Bool
+    /// In Low Power Mode RealGram sleeps in the background like any other app, without `backgroundNotifications`.
+    public var backgroundSleepsInLowPower: Bool
+
+    /// Days the kept copies of deleted messages and earlier texts stay, 0 for ever.
+    public var keepDeletedDays: Int
 
     /// Self-destructing and view-once media stay: they open like any other media, as many times as wanted, and the
     /// sender is not told they were opened.
@@ -51,6 +56,8 @@ public struct RealGramSettingsValues: Equatable {
         ghostHidesStoryViews: true,
         bypassCopyProtection: true,
         backgroundNotifications: true,
+        backgroundSleepsInLowPower: false,
+        keepDeletedDays: 0,
         keepSelfDestructingMedia: true,
         hideSponsoredMessages: true,
         unlimitedPins: true,
@@ -119,6 +126,9 @@ public final class RealGramSettings: @unchecked Sendable {
         static let ghostHidesStoryViews = "realgram.ghost.storyViews"
         static let bypassCopyProtection = "realgram.bypassCopyProtection"
         static let backgroundNotifications = "realgram.backgroundNotifications"
+        static let backgroundSleepsInLowPower = "realgram.backgroundSleepsInLowPower"
+        static let backgroundSkippedAccounts = "realgram.backgroundSkippedAccounts"
+        static let keepDeletedDays = "realgram.keepDeletedDays"
         static let keepSelfDestructingMedia = "realgram.keepSelfDestructingMedia"
         static let hideSponsoredMessages = "realgram.hideSponsoredMessages"
         static let unlimitedPins = "realgram.unlimitedPins"
@@ -174,6 +184,29 @@ public final class RealGramSettings: @unchecked Sendable {
         for observer in observers {
             observer(updated)
         }
+    }
+
+    /// Reads the stored values again, after a backup has replaced them.
+    func reload() {
+        let values = RealGramSettings.load(self.defaults)
+        self.update { $0 = values }
+    }
+
+    /// Accounts (their peer ids) that sleep in the background: no connection and no notifications while RealGram is
+    /// closed, which saves battery with several accounts. None by default.
+    public var backgroundSkippedAccounts: Set<Int64> {
+        return Set((self.defaults.stringArray(forKey: Key.backgroundSkippedAccounts) ?? []).compactMap { Int64($0) })
+    }
+
+    public func setSkippedInBackground(accountPeerId: Int64, _ value: Bool) {
+        var accounts = self.backgroundSkippedAccounts
+        if value {
+            accounts.insert(accountPeerId)
+        } else {
+            accounts.remove(accountPeerId)
+        }
+        self.defaults.set(accounts.sorted().map { String($0) }, forKey: Key.backgroundSkippedAccounts)
+        self.update { _ in }
     }
 
     /// Calls `f` with the current values at once and with every update after, until disposed.
@@ -236,6 +269,8 @@ public final class RealGramSettings: @unchecked Sendable {
             ghostHidesStoryViews: value(Key.ghostHidesStoryViews, d.ghostHidesStoryViews),
             bypassCopyProtection: value(Key.bypassCopyProtection, d.bypassCopyProtection),
             backgroundNotifications: value(Key.backgroundNotifications, d.backgroundNotifications),
+            backgroundSleepsInLowPower: value(Key.backgroundSleepsInLowPower, d.backgroundSleepsInLowPower),
+            keepDeletedDays: max(0, defaults.integer(forKey: Key.keepDeletedDays)),
             keepSelfDestructingMedia: value(Key.keepSelfDestructingMedia, d.keepSelfDestructingMedia),
             hideSponsoredMessages: value(Key.hideSponsoredMessages, d.hideSponsoredMessages),
             unlimitedPins: value(Key.unlimitedPins, d.unlimitedPins),
@@ -259,6 +294,8 @@ public final class RealGramSettings: @unchecked Sendable {
         defaults.set(values.ghostHidesStoryViews, forKey: Key.ghostHidesStoryViews)
         defaults.set(values.bypassCopyProtection, forKey: Key.bypassCopyProtection)
         defaults.set(values.backgroundNotifications, forKey: Key.backgroundNotifications)
+        defaults.set(values.backgroundSleepsInLowPower, forKey: Key.backgroundSleepsInLowPower)
+        defaults.set(values.keepDeletedDays, forKey: Key.keepDeletedDays)
         defaults.set(values.keepSelfDestructingMedia, forKey: Key.keepSelfDestructingMedia)
         defaults.set(values.hideSponsoredMessages, forKey: Key.hideSponsoredMessages)
         defaults.set(values.unlimitedPins, forKey: Key.unlimitedPins)

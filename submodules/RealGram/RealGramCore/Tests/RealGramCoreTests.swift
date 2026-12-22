@@ -279,3 +279,45 @@ final class RealGramAutopilotTests: XCTestCase {
         XCTAssertTrue(RealGramAutopilotConfig.parse("sorry").isEmpty)
     }
 }
+
+final class RealGramMemoryTests: XCTestCase {
+    func testAutomaticNotesGoFirstAndNeverReplaceTheUsers() {
+        let memory = RealGramAIMemory(defaults: freshDefaults())
+        memory.add(accountPeerId: 1, peerId: 2, text: "Кот Барсик")
+        memory.add(accountPeerId: 1, peerId: 2, text: "кот барсик.", isAutomatic: true)
+        XCTAssertEqual(memory.notes(accountPeerId: 1, peerId: 2).map { $0.text }, ["Кот Барсик"])
+        for index in 0 ..< RealGramAIMemory.maxNotes + 5 {
+            memory.add(accountPeerId: 1, peerId: 2, text: "fact \(index)", isAutomatic: true)
+        }
+        let notes = memory.notes(accountPeerId: 1, peerId: 2)
+        XCTAssertEqual(notes.count, RealGramAIMemory.maxNotes)
+        XCTAssertEqual(notes.first?.text, "Кот Барсик")
+        XCTAssertEqual(memory.peerIds(accountPeerId: 1), [2])
+    }
+
+    func testPromptNotesKeepTheirNumbers() {
+        let memory = RealGramAIMemory(defaults: freshDefaults())
+        for index in 1 ... 40 {
+            memory.add(accountPeerId: 1, peerId: nil, text: "\(index) " + String(repeating: "a", count: 300), isAutomatic: true)
+        }
+        let (notes, omitted) = memory.promptNotes(accountPeerId: 1, peerId: nil)
+        XCTAssertEqual(notes.count + omitted, 40)
+        XCTAssertGreaterThan(omitted, 0)
+        XCTAssertEqual(notes.last?.number, 40)
+        XCTAssertTrue(notes.allSatisfy { $0.note.text.hasPrefix("\($0.number) ") })
+    }
+
+    func testBackupLeavesTheKeyOut() throws {
+        let source = freshDefaults("source")
+        source.set("secret", forKey: "realgram.ai.apiKey")
+        source.set("short", forKey: "realgram.ai.persona")
+        let data = try XCTUnwrap(RealGramBackup.make(defaults: source))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("secret"))
+        let target = freshDefaults("target")
+        target.set("mine", forKey: "realgram.ai.apiKey")
+        XCTAssertTrue(RealGramBackup.restore(data, defaults: target))
+        XCTAssertEqual(target.string(forKey: "realgram.ai.persona"), "short")
+        XCTAssertEqual(target.string(forKey: "realgram.ai.apiKey"), "mine")
+        XCTAssertFalse(RealGramBackup.restore(Data("no".utf8), defaults: target))
+    }
+}

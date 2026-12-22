@@ -304,6 +304,7 @@ final class AuthorizedApplicationContext {
         RealGramAIVoice.transcriber = realGramTranscribeVoice
         RealGramAIAutoReply.shared.watch(context: context)
         RealGramChannelAutopilot.shared.watch(context: context)
+        RealGramStorage.start(context: context)
         RealGramUpdateManager.shared.start(context: context, present: { [weak self] controller in
             self?.rootController.pushViewController(controller)
         })

@@ -17,14 +17,59 @@ private final class RealGramSettingsControllerArguments {
     let openThemes: () -> Void
     let openAutopilot: () -> Void
     let openUpdates: () -> Void
+    let openPage: (RealGramSettingsPage) -> Void
 
-    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void, openAutopilot: @escaping () -> Void, openUpdates: @escaping () -> Void) {
+    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void, openAutopilot: @escaping () -> Void, openUpdates: @escaping () -> Void, openPage: @escaping (RealGramSettingsPage) -> Void) {
         self.update = update
         self.openAssistant = openAssistant
         self.openAISettings = openAISettings
         self.openThemes = openThemes
         self.openAutopilot = openAutopilot
         self.openUpdates = openUpdates
+        self.openPage = openPage
+    }
+}
+
+/// The screens a plain row opens, with where the row stands among the others.
+private enum RealGramSettingsPage: Int32 {
+    case digest = -89
+    case autoReply = -88
+    case memory = -87
+    case archive = 241
+    case storage = 242
+    case background = 361
+    case backup = 550
+
+    var section: RealGramSettingsSection {
+        switch self {
+        case .digest, .autoReply, .memory:
+            return .ai
+        case .archive, .storage:
+            return .messages
+        case .background:
+            return .background
+        case .backup:
+            return .backup
+        }
+    }
+
+    var icon: UIImage {
+        switch self {
+        case .digest:
+            return RealGramIcons.digestSettingsIcon
+        case .autoReply:
+            return RealGramIcons.autoReplySettingsIcon
+        case .memory:
+            return RealGramIcons.memorySettingsIcon
+        case .archive:
+            return RealGramIcons.archiveSettingsIcon
+        case .storage:
+            return RealGramIcons.storageSettingsIcon
+        case .background:
+            return RealGramIcons.batterySettingsIcon
+        case .backup:
+            return RealGramIcons.backupSettingsIcon
+        }
     }
 }
 
@@ -39,10 +84,13 @@ private enum RealGramSettingsSection: Int32 {
     case background
     case protection
     case design
+    case backup
     case credit
 }
 
 private enum RealGramSettingsEntry: ItemListNodeEntry {
+    case page(RealGramSettingsPage, String, String)
+    case backupFooter(String)
     case updates(String, String)
     case aiHeader(String)
     case aiAssistant(String)
@@ -97,6 +145,10 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
+        case let .page(page, _, _):
+            return page.section.rawValue
+        case .backupFooter:
+            return RealGramSettingsSection.backup.rawValue
         case .updates:
             return RealGramSettingsSection.updates.rawValue
         case .aiHeader, .aiAssistant, .aiSettings, .autopilot, .aiFooter:
@@ -124,6 +176,10 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
 
     var stableId: Int32 {
         switch self {
+        case let .page(page, _, _):
+            return 10_000 + page.rawValue
+        case .backupFooter:
+            return 20_000
         case .updates:
             return -20
         case .aiHeader:
@@ -211,8 +267,20 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
         }
     }
 
+    /// The rows' order: ten times the id, which leaves room for the pages between them.
+    private var order: Int32 {
+        switch self {
+        case let .page(page, _, _):
+            return page.rawValue
+        case .backupFooter:
+            return 551
+        default:
+            return self.stableId * 10
+        }
+    }
+
     static func <(lhs: RealGramSettingsEntry, rhs: RealGramSettingsEntry) -> Bool {
-        return lhs.stableId < rhs.stableId
+        return lhs.order < rhs.order
     }
 
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
@@ -220,8 +288,12 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
         switch self {
         case let .aiHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .aiFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .credit(text):
+        case let .aiFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .backupFooter(text), let .credit(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .page(page, title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: page.icon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.openPage(page)
+            })
         case let .aiAssistant(title):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: RealGramIcons.aiSettingsIcon, title: title, label: "", sectionId: self.section, style: .blocks, action: {
                 arguments.openAssistant()
@@ -326,7 +398,7 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     }
 }
 
-private func realGramSettingsEntries(presentationData: PresentationData, strings: RealGramStringsTable, values: RealGramSettingsValues, aiConfig: RealGramAIConfig) -> [RealGramSettingsEntry] {
+private func realGramSettingsEntries(presentationData: PresentationData, strings: RealGramStringsTable, values: RealGramSettingsValues, aiConfig: RealGramAIConfig, accountPeerId: Int64) -> [RealGramSettingsEntry] {
     var entries: [RealGramSettingsEntry] = []
     let t: (String, String) -> String = { russian, english in
         return RealGramStrings.t(presentationData, russian, english)
@@ -336,6 +408,10 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
 
     entries.append(.aiHeader(t("ИСКУССТВЕННЫЙ ИНТЕЛЛЕКТ", "ARTIFICIAL INTELLIGENCE")))
     entries.append(.aiAssistant(t("ИИ-ассистент", "AI Assistant")))
+    entries.append(.page(.digest, t("Сводка дня", "Day's Digest"), ""))
+    let autoReplyCount = RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId).count
+    entries.append(.page(.autoReply, t("Автоответы", "Auto-Replies"), RealGramAISettings.shared.isAutoReplyPaused ? t("Стоп", "Stopped") : (autoReplyCount == 0 ? t("Выкл.", "Off") : t("Чатов: \(autoReplyCount)", "Chats: \(autoReplyCount)"))))
+    entries.append(.page(.memory, t("Память ИИ", "AI Memory"), ""))
     entries.append(.aiSettings(t("Настройки ИИ", "AI Settings"), aiConfig.isReady ? t("Готов", "Ready") : t("Нужен ключ", "Key needed")))
     entries.append(.autopilot(t("Автопилот канала", "Channel Autopilot")))
     entries.append(.aiFooter(t("Ассистент читает чаты, пишет людям от вашего имени, пересказывает переписки и отвечает сам в выбранных чатах. В чате: долгое нажатие на сообщение ▸ «ИИ». В профиле: «…» ▸ «ИИ-автоответ».", "The assistant reads chats, writes to people for you, sums up conversations and answers by itself in the chats you choose. In a chat: long-press a message ▸ AI. In a profile: … ▸ AI Auto-Reply.")))
@@ -355,6 +431,8 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     entries.append(.saveDeletedMedia(strings.saveDeletedMedia, values.saveDeletedMedia, enabled: values.saveDeletedMessages))
     entries.append(.saveEditHistory(strings.saveEditHistory, values.saveEditHistory))
     entries.append(.keepSelfDestructing(t("Одноразовые медиа без таймера", "Self-Destructing Media Stays"), values.keepSelfDestructingMedia))
+    entries.append(.page(.archive, t("Удалённые и изменённые", "Deleted and Edited"), ""))
+    entries.append(.page(.storage, t("Хранилище", "Storage"), values.keepDeletedDays == 0 ? t("Всегда", "For Ever") : t("\(values.keepDeletedDays) дн.", "\(values.keepDeletedDays) days")))
     entries.append(.messagesFooter(t("Фото и видео «просмотр один раз» и с таймером открываются как обычные: сколько угодно раз, их можно сохранить, отправитель не узнаёт об открытии.", "View-once and timed photos and videos open like any other media, as often as you like, and can be saved; the sender is not told you opened them.")))
 
     entries.append(.chatsHeader(t("ЧАТЫ И АККАУНТЫ", "CHATS AND ACCOUNTS")))
@@ -369,6 +447,9 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
 
     entries.append(.backgroundHeader(strings.backgroundHeader))
     entries.append(.backgroundNotifications(strings.backgroundNotifications, values.backgroundNotifications))
+    if values.backgroundNotifications {
+        entries.append(.page(.background, t("Аккаунты и батарея", "Accounts and Battery"), ""))
+    }
     entries.append(.backgroundFooter(strings.backgroundFooter))
 
     entries.append(.protectionHeader(strings.protectionHeader))
@@ -382,6 +463,9 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     entries.append(.profileV2(t("Профиль v2", "Profile v2"), values.profileV2Style))
     entries.append(.settingsV2(t("Настройки v2", "Settings v2"), values.settingsV2Style))
     entries.append(.designFooter(t("Фирменные темы с анимированным фоном. Чат v2: сообщения улетают с пружинной анимацией, ИИ-подсказки прямо в поле ввода. Список чатов v2 остаётся, даже если Telegram отключает его на сервере. Список чатов и настройки v2 включаются после перезапуска RealGram.", "Branded themes with animated backgrounds. Chat v2: sent messages fly in on springs, AI suggestions right in the input field. Chat List v2 stays even when Telegram's server turns it off. Chat List and Settings v2 apply after RealGram restarts.")))
+
+    entries.append(.page(.backup, t("Резервная копия", "Backup"), ""))
+    entries.append(.backupFooter(t("Настройки, память ИИ и инструкции одним файлом: пригодится при переустановке.", "Settings, the AI's memory and instructions in one file, for when you install the app anew.")))
 
     entries.append(.credit(RealGramTexts.credit))
 
@@ -426,6 +510,24 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
         pushControllerImpl?(realGramAutopilotController(context: context))
     }, openUpdates: {
         pushControllerImpl?(realGramUpdatesController(context: context))
+    }, openPage: { page in
+        switch page {
+        case .digest:
+            let request = RealGramAISettings.shared.config.isReady ? RealGramAIDigest.request(context.sharedContext.currentPresentationData.with { $0 }) : nil
+            pushControllerImpl?(realGramAssistantController(context: context, focusPeerId: nil, initialRequest: request))
+        case .autoReply:
+            pushControllerImpl?(realGramAIAutoReplyController(context: context))
+        case .memory:
+            pushControllerImpl?(realGramAIMemoryController(context: context))
+        case .archive:
+            pushControllerImpl?(realGramArchiveController(context: context))
+        case .storage:
+            pushControllerImpl?(realGramStorageController(context: context))
+        case .background:
+            pushControllerImpl?(realGramBackgroundController(context: context))
+        case .backup:
+            pushControllerImpl?(realGramBackupController(context: context))
+        }
     })
 
     let signal = combineLatest(queue: .mainQueue(),
@@ -436,7 +538,7 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
     |> map { presentationData, values, aiConfig -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = RealGramStrings.s(presentationData)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramSettingsEntries(presentationData: presentationData, strings: strings, values: values, aiConfig: aiConfig), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramSettingsEntries(presentationData: presentationData, strings: strings, values: values, aiConfig: aiConfig, accountPeerId: context.account.peerId.toInt64()), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

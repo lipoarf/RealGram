@@ -276,9 +276,16 @@ private final class RealGramAIChatContentsImpl: ChatCustomContentsProtocol, Real
     var historyView: Signal<(EngineRawMessageHistoryView, EngineViewUpdateType), NoError> {
         let aiPeer = self.aiPeer
         var isFirst = true
+        // An answer streams in ten times a second; only the message that changed is built anew.
+        var built: [Int32: (entry: RealGramAIChatEntry, message: EngineRawMessageHistoryEntry)] = [:]
         return combineLatest(self.session.entriesPromise.get(), self.accountPeer.get() |> take(1))
         |> map { entries, accountPeer -> (EngineRawMessageHistoryView, EngineViewUpdateType) in
+            var updated: [Int32: (entry: RealGramAIChatEntry, message: EngineRawMessageHistoryEntry)] = [:]
             let messages = entries.map { entry -> EngineRawMessageHistoryEntry in
+                if let existing = built[entry.id], existing.entry == entry {
+                    updated[entry.id] = existing
+                    return existing.message
+                }
                 var text = entry.text
                 var entities: [MessageTextEntity] = []
                 if entry.isStatus {
@@ -318,8 +325,11 @@ private final class RealGramAIChatContentsImpl: ChatCustomContentsProtocol, Real
                     associatedThreadInfo: nil,
                     associatedStories: [:]
                 )
-                return EngineRawMessageHistoryEntry(message: message, isRead: true, location: nil, monthLocation: nil, attributes: EngineRawMutableMessageHistoryEntryAttributes(authorIsContact: false))
+                let result = EngineRawMessageHistoryEntry(message: message, isRead: true, location: nil, monthLocation: nil, attributes: EngineRawMutableMessageHistoryEntryAttributes(authorIsContact: false))
+                updated[entry.id] = (entry, result)
+                return result
             }
+            built = updated
             let view = EngineRawMessageHistoryView(tag: nil, namespaces: .just(Set([Namespaces.Message.Local])), entries: messages, holeEarlier: false, holeLater: false, isLoading: false)
             let updateType: EngineViewUpdateType = isFirst ? .Initial : .Generic
             isFirst = false

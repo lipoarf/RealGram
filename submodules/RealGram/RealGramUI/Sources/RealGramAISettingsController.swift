@@ -15,13 +15,17 @@ private final class RealGramAISettingsArguments {
     let disableAllAutoReplies: () -> Void
     let openAssistant: () -> Void
     let clearMemory: () -> Void
+    let openMemory: () -> Void
+    let openAutoReplies: () -> Void
 
-    init(update: @escaping ((inout RealGramAIConfig) -> Void) -> Void, test: @escaping () -> Void, disableAllAutoReplies: @escaping () -> Void, openAssistant: @escaping () -> Void, clearMemory: @escaping () -> Void) {
+    init(update: @escaping ((inout RealGramAIConfig) -> Void) -> Void, test: @escaping () -> Void, disableAllAutoReplies: @escaping () -> Void, openAssistant: @escaping () -> Void, clearMemory: @escaping () -> Void, openMemory: @escaping () -> Void, openAutoReplies: @escaping () -> Void) {
         self.update = update
         self.test = test
         self.disableAllAutoReplies = disableAllAutoReplies
         self.openAssistant = openAssistant
         self.clearMemory = clearMemory
+        self.openMemory = openMemory
+        self.openAutoReplies = openAutoReplies
     }
 }
 
@@ -52,6 +56,7 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     case contextFooter(String)
 
     case memoryHeader(String)
+    case openMemory(String, String)
     case clearMemory(String)
     case memoryFooter(String)
 
@@ -60,6 +65,7 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
     case personaFooter(String)
 
     case autoReplyHeader(String)
+    case openAutoReplies(String, String)
     case openAssistant(String)
     case disableAutoReplies(String)
     case autoReplyFooter(String)
@@ -72,11 +78,11 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return RealGramAISettingsSection.behaviour.rawValue
         case .contextHeader, .contextOption, .contextFooter:
             return RealGramAISettingsSection.context.rawValue
-        case .memoryHeader, .clearMemory, .memoryFooter:
+        case .memoryHeader, .openMemory, .clearMemory, .memoryFooter:
             return RealGramAISettingsSection.memory.rawValue
         case .personaHeader, .persona, .personaFooter:
             return RealGramAISettingsSection.persona.rawValue
-        case .autoReplyHeader, .openAssistant, .disableAutoReplies, .autoReplyFooter:
+        case .autoReplyHeader, .openAutoReplies, .openAssistant, .disableAutoReplies, .autoReplyFooter:
             return RealGramAISettingsSection.autoReply.rawValue
         }
     }
@@ -111,10 +117,12 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return 30
         case .memoryHeader:
             return 40
-        case .clearMemory:
+        case .openMemory:
             return 41
-        case .memoryFooter:
+        case .clearMemory:
             return 42
+        case .memoryFooter:
+            return 43
         case .personaHeader:
             return 60
         case .persona:
@@ -123,12 +131,14 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return 62
         case .autoReplyHeader:
             return 70
-        case .openAssistant:
+        case .openAutoReplies:
             return 71
-        case .disableAutoReplies:
+        case .openAssistant:
             return 72
-        case .autoReplyFooter:
+        case .disableAutoReplies:
             return 73
+        case .autoReplyFooter:
+            return 74
         }
     }
 
@@ -179,6 +189,14 @@ private enum RealGramAISettingsEntry: ItemListNodeEntry {
             return ItemListMultilineInputItem(presentationData: presentationData, systemStyle: .glass, text: value, placeholder: placeholder, maxLength: ItemListMultilineInputItemTextLimit(value: 2000, display: false), sectionId: self.section, style: .blocks, textUpdated: { text in
                 arguments.update { $0.persona = text }
             })
+        case let .openMemory(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.openMemory()
+            })
+        case let .openAutoReplies(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.openAutoReplies()
+            })
         case let .openAssistant(title):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: "", sectionId: self.section, style: .blocks, action: {
                 arguments.openAssistant()
@@ -223,6 +241,7 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
     entries.append(.contextFooter(t("Столько сообщений чата ИИ видит в каждом ответе. Остальное он находит сам: читает историю дальше назад и ищет по словам, людям и датам в одном чате или во всех. Чем больше, тем дольше первый ответ.", "This many of a chat's messages go with every answer. The rest the AI looks up itself: it reads further back and searches by words, people and dates in one chat or all of them. More means a slower first answer.")))
 
     entries.append(.memoryHeader(t("ПАМЯТЬ ИИ", "AI MEMORY")))
+    entries.append(.openMemory(t("Что ИИ помнит", "What the AI Remembers"), memoryCount == 0 ? "" : "\(memoryCount)"))
     if memoryCount > 0 {
         entries.append(.clearMemory(t("Очистить память (\(memoryCount))", "Clear Memory (\(memoryCount))")))
     }
@@ -233,6 +252,7 @@ private func realGramAISettingsEntries(presentationData: PresentationData, confi
     entries.append(.personaFooter(t("ИИ учитывает это во всех ответах: стиль, о чём не писать, что о вас знать.", "The AI follows this in every answer: style, what to avoid, what to know about you.")))
 
     entries.append(.autoReplyHeader(t("АВТООТВЕТ", "AUTO-REPLY")))
+    entries.append(.openAutoReplies(t("Где включён и что отвечал", "Where It Is On and What It Said"), autoReplyCount == 0 ? "" : "\(autoReplyCount)"))
     entries.append(.openAssistant(t("Открыть ИИ-ассистента", "Open AI Assistant")))
     if autoReplyCount > 0 {
         entries.append(.disableAutoReplies(t("Выключить автоответ везде (\(autoReplyCount))", "Turn Auto-Reply Off Everywhere (\(autoReplyCount))")))
@@ -276,15 +296,19 @@ public func realGramAISettingsController(context: AccountContext) -> ViewControl
         pushControllerImpl?(realGramAssistantController(context: context, focusPeerId: nil))
     }, clearMemory: {
         RealGramAIMemory.shared.clearAll(accountPeerId: accountPeerId)
-        autoRepliesUpdated.set(0)
+    }, openMemory: {
+        pushControllerImpl?(realGramAIMemoryController(context: context))
+    }, openAutoReplies: {
+        pushControllerImpl?(realGramAIAutoReplyController(context: context))
     })
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         realGramAISettingsSignal(),
-        autoRepliesUpdated.get()
+        autoRepliesUpdated.get(),
+        realGramChanges(RealGramAIMemory.didChangeNotification)
     )
-    |> map { presentationData, config, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, config, _, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let title = RealGramStrings.t(presentationData, "Настройки ИИ", "AI Settings")
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let count = RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId).count

@@ -98,6 +98,44 @@ public final class RealGramEditHistoryStore: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: self.filePath(peerKey: peerKey, namespace: namespace, messageId: messageId))
     }
 
+    public struct Record: Equatable {
+        public let peerKey: Int64
+        public let namespace: Int32
+        public let messageId: Int32
+        /// When the last earlier text was kept: about when the message was edited.
+        public let recordedAt: Int32
+        public let size: Int64
+    }
+
+    /// Every message with earlier texts, the latest edited first. Reads file names, dates and sizes, not the texts.
+    public func records() -> [Record] {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        var result: [Record] = []
+        for peerName in (try? FileManager.default.contentsOfDirectory(atPath: self.path)) ?? [] {
+            guard let peerKey = Int64(peerName) else {
+                continue
+            }
+            let files = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: self.path + "/" + peerName), includingPropertiesForKeys: Array(keys), options: [])) ?? []
+            for file in files where file.pathExtension == "jsonl" {
+                let parts = file.deletingPathExtension().lastPathComponent.split(separator: "_")
+                guard parts.count == 2, let namespace = Int32(parts[0]), let messageId = Int32(parts[1]), let values = try? file.resourceValues(forKeys: keys) else {
+                    continue
+                }
+                result.append(Record(peerKey: peerKey, namespace: namespace, messageId: messageId, recordedAt: Int32(values.contentModificationDate?.timeIntervalSince1970 ?? 0.0), size: Int64(values.fileSize ?? 0)))
+            }
+        }
+        return result.sorted(by: { $0.recordedAt > $1.recordedAt })
+    }
+
+    /// Deletes the earlier texts kept before `date` (nil: all), of one chat or of every chat.
+    public func remove(peerKey: Int64?, before date: Int32?) {
+        for record in self.records() where (peerKey == nil || record.peerKey == peerKey) && (date.map { record.recordedAt < $0 } ?? true) {
+            self.lock.lock()
+            try? FileManager.default.removeItem(atPath: self.filePath(peerKey: record.peerKey, namespace: record.namespace, messageId: record.messageId))
+            self.lock.unlock()
+        }
+    }
+
     private func peerPath(peerKey: Int64) -> String {
         return self.path + "/\(peerKey)"
     }

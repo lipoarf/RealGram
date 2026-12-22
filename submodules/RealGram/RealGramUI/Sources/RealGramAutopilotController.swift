@@ -22,7 +22,7 @@ private func realGramAutopilotSignal(accountPeerId: EnginePeer.Id) -> Signal<[In
     }
 }
 
-private func realGramActionSheet(presentationData: PresentationData, title: String?, actions: [(title: String, isDestructive: Bool, action: () -> Void)]) -> ActionSheetController {
+func realGramActionSheet(presentationData: PresentationData, title: String?, actions: [(title: String, isDestructive: Bool, action: () -> Void)]) -> ActionSheetController {
     let actionSheet = ActionSheetController(presentationData: presentationData)
     var items: [ActionSheetItem] = []
     if let title {

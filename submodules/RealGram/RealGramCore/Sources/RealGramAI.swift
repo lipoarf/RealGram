@@ -76,6 +76,7 @@ public final class RealGramAISettings: @unchecked Sendable {
         static let autoReplyDelay = "realgram.ai.autoReplyDelay"
         static let autoReplySignature = "realgram.ai.autoReplySignature"
         static let autoReplyChats = "realgram.ai.autoReplyChats"
+        static let autoReplyPaused = "realgram.ai.autoReplyPaused"
     }
 
     public static let shared = RealGramAISettings(defaults: RealGramSettings.sharedDefaults())
@@ -84,11 +85,32 @@ public final class RealGramAISettings: @unchecked Sendable {
     private let lock = NSLock()
     private var current: RealGramAIConfig
     private var autoReplyChats: Set<String>
+    private var autoReplyPaused: Bool
     private var observers: [Int: (RealGramAIConfig) -> Void] = [:]
     private var nextObserverId = 0
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
+        self.current = RealGramAISettings.load(defaults)
+        self.autoReplyChats = Set((defaults.array(forKey: Key.autoReplyChats) as? [String]) ?? [])
+        self.autoReplyPaused = defaults.bool(forKey: Key.autoReplyPaused)
+    }
+
+    /// Reads the stored values again, after a backup has replaced them.
+    func reload() {
+        self.lock.lock()
+        self.current = RealGramAISettings.load(self.defaults)
+        self.autoReplyChats = Set((self.defaults.array(forKey: Key.autoReplyChats) as? [String]) ?? [])
+        self.autoReplyPaused = self.defaults.bool(forKey: Key.autoReplyPaused)
+        let observers = Array(self.observers.values)
+        let current = self.current
+        self.lock.unlock()
+        for observer in observers {
+            observer(current)
+        }
+    }
+
+    private static func load(_ defaults: UserDefaults) -> RealGramAIConfig {
         let d = RealGramAIConfig.defaults
         func string(_ key: String, _ fallback: String) -> String {
             return defaults.string(forKey: key) ?? fallback
@@ -105,7 +127,7 @@ public final class RealGramAISettings: @unchecked Sendable {
             contextMessageCount = d.contextMessageCount
         }
         let temperature: Double = defaults.object(forKey: Key.temperature) == nil ? d.temperature : defaults.double(forKey: Key.temperature)
-        self.current = RealGramAIConfig(
+        return RealGramAIConfig(
             endpoint: string(Key.endpoint, d.endpoint),
             apiKey: string(Key.apiKey, d.apiKey),
             model: string(Key.model, d.model),
@@ -116,7 +138,25 @@ public final class RealGramAISettings: @unchecked Sendable {
             autoReplyDelay: int(Key.autoReplyDelay, d.autoReplyDelay),
             autoReplySignature: bool(Key.autoReplySignature, d.autoReplySignature)
         )
-        self.autoReplyChats = Set((defaults.array(forKey: Key.autoReplyChats) as? [String]) ?? [])
+    }
+
+    /// The one "stop": while on, no chat of any account is answered; the chats stay chosen.
+    public var isAutoReplyPaused: Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.autoReplyPaused
+    }
+
+    public func setAutoReplyPaused(_ value: Bool) {
+        self.lock.lock()
+        self.autoReplyPaused = value
+        self.defaults.set(value, forKey: Key.autoReplyPaused)
+        let observers = Array(self.observers.values)
+        let current = self.current
+        self.lock.unlock()
+        for observer in observers {
+            observer(current)
+        }
     }
 
     public var config: RealGramAIConfig {

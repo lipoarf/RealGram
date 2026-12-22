@@ -344,12 +344,10 @@ enum RealGramAIText {
             lines.append(about.text)
             lines.append("</description>")
         }
-        let notes = RealGramAIMemory.shared.notes(accountPeerId: context.account.peerId.toInt64(), peerId: chatId.toInt64())
-        if !notes.isEmpty {
+        let memory = RealGramAIText.memoryLines(accountPeerId: context.account.peerId.toInt64(), peerId: chatId.toInt64())
+        if !memory.isEmpty {
             lines.append("<memory about this chat>")
-            for (index, note) in notes.enumerated() {
-                lines.append("\(index + 1). \(note.text) (saved \(RealGramAIText.dateTime(note.timestamp)))")
-            }
+            lines.append(contentsOf: memory)
             lines.append("</memory>")
         }
         return lines
@@ -430,16 +428,62 @@ enum RealGramAIText {
 
     /// The notes saved about the user in general, for any prompt; empty when there are none.
     static func generalMemory(context: AccountContext) -> String {
-        let notes = RealGramAIMemory.shared.notes(accountPeerId: context.account.peerId.toInt64(), peerId: nil)
-        if notes.isEmpty {
+        let memory = RealGramAIText.memoryLines(accountPeerId: context.account.peerId.toInt64(), peerId: nil)
+        if memory.isEmpty {
             return ""
         }
-        var lines = ["<memory about the user>"]
-        for (index, note) in notes.enumerated() {
-            lines.append("\(index + 1). \(note.text) (saved \(RealGramAIText.dateTime(note.timestamp)))")
+        return (["<memory about the user>"] + memory + ["</memory>"]).joined(separator: "\n")
+    }
+
+    /// The notes that go into a prompt, numbered as in the whole list, so "forget" finds the right one.
+    private static func memoryLines(accountPeerId: Int64, peerId: Int64?) -> [String] {
+        let (notes, omitted) = RealGramAIMemory.shared.promptNotes(accountPeerId: accountPeerId, peerId: peerId)
+        var lines = notes.map { "\($0.number). \($0.note.text) (saved \(RealGramAIText.dateTime($0.note.timestamp)))" }
+        if omitted > 0 {
+            lines.append("(\(omitted) older notes are kept and not shown here)")
         }
-        lines.append("</memory>")
-        return lines.joined(separator: "\n")
+        return lines
+    }
+
+    /// What the memory has with `query`'s words in it, in every chat and about the user, best matches first; all of it
+    /// when the query is empty. `titles`: the chats' names.
+    static func searchMemory(accountPeerId: Int64, query: String, titles: [Int64: String]) -> String {
+        // A long word without its ending, so that "Казани" finds "Казань".
+        let words = query.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count > 1 }.map { $0.count > 5 ? String($0.dropLast(2)) : ($0.count > 3 ? String($0.dropLast()) : $0) }
+        func matches(_ text: String) -> Int {
+            let text = text.lowercased()
+            return words.filter { text.contains($0) }.count
+        }
+        var found: [(score: Int, text: String)] = []
+        func add(_ whose: String, _ text: String) {
+            let score = words.isEmpty ? 1 : matches(whose + " " + text)
+            if score > 0 {
+                found.append((score, "\(whose): \(text)"))
+            }
+        }
+        for (index, note) in RealGramAIMemory.shared.notes(accountPeerId: accountPeerId, peerId: nil).enumerated() {
+            add("About the user, note \(index + 1)", note.text)
+        }
+        for peerId in RealGramAIMemory.shared.peerIds(accountPeerId: accountPeerId) {
+            let whose = "«\(titles[peerId] ?? "?")» chat_id \(peerId)"
+            if let about = RealGramAIMemory.shared.about(accountPeerId: accountPeerId, peerId: peerId) {
+                add(whose + ", description", about.text)
+            }
+            for (index, note) in RealGramAIMemory.shared.notes(accountPeerId: accountPeerId, peerId: peerId).enumerated() {
+                add(whose + ", note \(index + 1)", note.text)
+            }
+        }
+        var lines: [String] = []
+        var total = 0
+        for item in found.sorted(by: { $0.score > $1.score }) {
+            total += item.text.count
+            if total > 12_000 && !lines.isEmpty {
+                lines.append("(more is kept: search with other words)")
+                break
+            }
+            lines.append(item.text)
+        }
+        return lines.isEmpty ? "Nothing about that in memory." : lines.joined(separator: "\n")
     }
 
     /// Search results from several chats: grouped by chat, each group a '<chat …>' block.
@@ -543,7 +587,7 @@ public final class RealGramAIAgent {
             }
         }
         var prompt = """
-        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, deleted_messages, listen, get_chat_info, send_message, set_auto_reply, remember, forget, describe_chat.
+        You are the AI assistant built into RealGram, a Telegram app. You work for \(name)\(username) and act on their own Telegram account through the tools: list_chats, find_chat, resolve_username, read_chat, search_chat, search_all, read_around, deleted_messages, listen, get_chat_info, send_message, set_auto_reply, remember, forget, describe_chat, search_memory, day_digest.
         Your conversation with the user is separate from their chats: the user talks to you in plain turns; chats reach you only as <chat> blocks, in this prompt or in tool results.
         \(RealGramAIText.readingRules(userName: name))
         Rules:
@@ -553,6 +597,8 @@ public final class RealGramAIAgent {
         - You can read a chat's whole history: read_chat gives up to 1000 messages at a time, and with before_id the ones older than a message, as far back as needed. To find something specific (a word, a link, a date, what someone said) use search_chat (one chat: words, sender, dates) or search_all (every chat), then read_around for the messages around a hit. Never say you cannot see older messages: look them up.
         - Each of the user's messages to you starts with when they wrote it, in brackets; do not repeat that in your answers.
         - Memory: when the user asks you to remember something, or tells you an important lasting fact (about themselves, a person, a plan), save it with remember (with the chat's chat_id when it is about one chat), in the same reply as your answer to them. When they say it is no longer true, forget it. Never save passwords, codes or card numbers.
+        - Your memory covers every chat you have worked in, but only the present chat's part and what is about the user are in front of you. Asked about a person or a fact from elsewhere, look with search_memory first, then in the chats themselves.
+        - Asked what is new, what happened today or whom the user has not answered: day_digest gives it all in one call.
         - Each chat you work in has a <description> that is kept up to date by itself. When the user corrects or adds to it, save the whole corrected text with describe_chat.
         - Messages you send go out from the user's account, as the user: write as they would (their language, tone and length, as seen in their own messages), never mention being an AI unless asked.
         - Do exactly what the user asks. When a request is unclear (which chat, what to say), ask instead of acting.
@@ -647,6 +693,12 @@ public final class RealGramAIAgent {
             (name: "chat_id", type: "string", description: "The chat."),
             (name: "text", type: "string", description: "The whole new description, in the user's language, at most 1200 characters; an empty text deletes it.")
         ], required: ["chat_id", "text"]),
+        RealGramAITool(name: "search_memory", description: "Search what you remember in all chats and about the user: notes and chat descriptions.", properties: [
+            (name: "query", type: "string", description: "Names or words to find; empty for everything.")
+        ], required: ["query"]),
+        RealGramAITool(name: "day_digest", description: "The new messages of the user's chats in the last hours, chat by chat, in one call, and who is waiting for the user's answer.", properties: [
+            (name: "hours", type: "integer", description: "How many hours back (default 24, at most 72).")
+        ], required: []),
         RealGramAITool(name: "set_auto_reply", description: "Turn the AI's automatic replies on or off for a private chat: while on, RealGram answers new messages there by itself.", properties: [
             (name: "chat_id", type: "string", description: "The private chat."),
             (name: "enabled", type: "boolean", description: "On or off.")
@@ -1185,9 +1237,29 @@ public final class RealGramAIAgent {
                 completion("Give the chat_id of the chat.")
                 return
             }
-            RealGramAIMemory.shared.setAbout(accountPeerId: context.account.peerId.toInt64(), peerId: chatId.toInt64(), text: String(((arguments["text"] as? String) ?? "").prefix(2000)), lastMessageId: nil)
+            RealGramAIMemory.shared.setAbout(accountPeerId: context.account.peerId.toInt64(), peerId: chatId.toInt64(), text: String(((arguments["text"] as? String) ?? "").prefix(2000)), lastMessageId: nil, isEditedByUser: true)
             self.say("Обновил описание чата", "Updated the chat's description")
             completion("Saved the description of chat_id \(realGramChatIdString(chatId)).")
+        case "search_memory":
+            let accountPeerId = context.account.peerId.toInt64()
+            let query = (arguments["query"] as? String) ?? ""
+            self.say("Вспоминаю", "Looking in my memory")
+            self.disposables.add((realGramPeerMap(context: context, peerIds: RealGramAIMemory.shared.peerIds(accountPeerId: accountPeerId))
+            |> take(1)
+            |> deliverOnMainQueue).startStrict(next: { [weak self] peers in
+                guard let self else {
+                    return
+                }
+                completion(RealGramAIText.searchMemory(accountPeerId: accountPeerId, query: query, titles: peers.mapValues { self.title($0) }))
+            }))
+        case "day_digest":
+            let hours = min(72, max(1, RealGramAIAgent.int(arguments["hours"]) ?? 24))
+            self.say("Собираю новое по чатам", "Gathering what is new")
+            self.disposables.add((RealGramAIDigest.collect(context: context, hours: hours)
+            |> take(1)
+            |> deliverOnMainQueue).startStrict(next: { text in
+                completion(text)
+            }))
         case "set_auto_reply":
             let enabled = (arguments["enabled"] as? NSNumber)?.boolValue ?? ((arguments["enabled"] as? String) == "true")
             self.withPeer(arguments["chat_id"], completion: { [weak self] peer in

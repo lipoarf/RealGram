@@ -95,6 +95,7 @@ public final class SharedWakeupManager {
     private var silenceAudioRenderer: MediaPlayerAudioRenderer?
     /// RealGram: notifications without push (`RealGramBackgroundKeepAlive`).
     private let realGramKeepAlive = RealGramBackgroundKeepAlive()
+    private var realGramPowerObserver: NSObjectProtocol?
     
     private var accountsAndTasks: [(Account, Bool, AccountTasks)] = []
     
@@ -148,6 +149,11 @@ public final class SharedWakeupManager {
             self.enableBackgroundTasks = isEnabled
         })
         #endif
+        
+        // RealGram: the keep-alive may be told to rest in Low Power Mode.
+        self.realGramPowerObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main, using: { [weak self] _ in
+            self?.checkTasks()
+        })
         
         self.inForegroundDisposable = (inForeground
         |> deliverOnMainQueue).startStrict(next: { [weak self] value in
@@ -375,6 +381,9 @@ public final class SharedWakeupManager {
     deinit {
         self.accountSettingsDisposable?.dispose()
         self.inForegroundDisposable?.dispose()
+        if let realGramPowerObserver = self.realGramPowerObserver {
+            NotificationCenter.default.removeObserver(realGramPowerObserver)
+        }
         self.hasActiveAudioSessionDisposable?.dispose()
         self.tasksDisposable?.dispose()
         self.pendingMediaUploadsDisposable?.dispose()
@@ -1110,7 +1119,9 @@ public final class SharedWakeupManager {
         // RealGram: in the background the app keeps running on silent audio, its accounts connected, so new messages
         // arrive and RealGram posts their notifications itself (a re-signed build gets no push). Not while Telegram's
         // own audio or a call keeps it running.
-        if !self.inForeground && !self.hasActiveAudioSession && !hasActiveCalls && RealGramSettings.shared.values.backgroundNotifications {
+        let realGramSettings = RealGramSettings.shared.values
+        let realGramRests = realGramSettings.backgroundSleepsInLowPower && ProcessInfo.processInfo.isLowPowerModeEnabled
+        if !self.inForeground && !self.hasActiveAudioSession && !hasActiveCalls && realGramSettings.backgroundNotifications && !realGramRests {
             if !self.realGramKeepAlive.isRunning {
                 let started = self.realGramKeepAlive.start()
                 Logger.shared.log("Wakeup", "RealGram keep-alive started: \(started)")
@@ -1172,10 +1183,13 @@ public final class SharedWakeupManager {
         if self.inForeground || self.hasActiveAudioSession || self.isInBackgroundExtension || self.backgroundProcessingTaskId != nil || self.backgroundStoryProcessingTaskId != nil || hasBackgroundLocationTask || (hasTasks && self.currentExternalCompletion != nil) || self.activeExplicitExtensionTimer != nil || self.silenceAudioRenderer != nil || self.realGramKeepAlive.isRunning {
             Logger.shared.log("Wakeup", "enableBeginTransactions: true (active)")
             
+            // RealGram: accounts the user has put to sleep in the background.
+            let realGramSkippedAccounts = self.realGramKeepAlive.isRunning ? RealGramSettings.shared.backgroundSkippedAccounts : Set<Int64>()
+            
             for (account, primary, tasks) in self.accountsAndTasks {
                 account.postbox.setCanBeginTransactions(true)
                 
-                if (self.inForeground && primary) || !tasks.isEmpty || (self.activeExplicitExtensionTimer != nil && primary) || self.realGramKeepAlive.isRunning {
+                if (self.inForeground && primary) || !tasks.isEmpty || (self.activeExplicitExtensionTimer != nil && primary) || (self.realGramKeepAlive.isRunning && !realGramSkippedAccounts.contains(account.peerId.toInt64())) {
                     account.shouldBeServiceTaskMaster.set(.single(.always))
                 } else {
                     account.shouldBeServiceTaskMaster.set(.single(.never))

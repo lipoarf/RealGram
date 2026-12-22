@@ -7,10 +7,16 @@ public final class RealGramAIMemory: @unchecked Sendable {
     public struct Note: Codable, Equatable {
         public var text: String
         public var timestamp: Int32
+        /// The AI wrote it down by itself, from the chat; nil and false: the user asked for it.
+        public var isAutomatic: Bool?
+        /// Always in the prompts, and the last to go when there are too many.
+        public var isPinned: Bool?
 
-        public init(text: String, timestamp: Int32) {
+        public init(text: String, timestamp: Int32, isAutomatic: Bool? = nil, isPinned: Bool? = nil) {
             self.text = text
             self.timestamp = timestamp
+            self.isAutomatic = isAutomatic
+            self.isPinned = isPinned
         }
     }
 
@@ -20,16 +26,25 @@ public final class RealGramAIMemory: @unchecked Sendable {
         public var text: String
         public var timestamp: Int32
         public var lastMessageId: Int32
+        /// The user wrote or corrected this text: the AI's updates keep what it says.
+        public var isEditedByUser: Bool?
 
-        public init(text: String, timestamp: Int32, lastMessageId: Int32) {
+        public init(text: String, timestamp: Int32, lastMessageId: Int32, isEditedByUser: Bool? = nil) {
             self.text = text
             self.timestamp = timestamp
             self.lastMessageId = lastMessageId
+            self.isEditedByUser = isEditedByUser
         }
     }
 
-    /// The most notes one chat (or the general list) keeps; past it the oldest go.
-    public static let maxNotes = 50
+    /// The most notes one chat (or the general list) keeps; past it the oldest the AI wrote by itself go, then the
+    /// oldest of the user's, and pinned ones last.
+    public static let maxNotes = 200
+    /// How much of a chat's notes goes into a prompt (`promptNotes`): a longer one slows every answer down.
+    public static let promptCharacters = 5000
+
+    /// Posted on the main queue after every change.
+    public static let didChangeNotification = Notification.Name("realgram.ai.memoryChanged")
 
     public static let shared = RealGramAIMemory(defaults: RealGramSettings.sharedDefaults())
 
@@ -62,6 +77,14 @@ public final class RealGramAIMemory: @unchecked Sendable {
             self.defaults.set(data, forKey: key)
         }
         self.updateIndex(key: key, present: !notes.isEmpty)
+        self.changed()
+    }
+
+    /// Later and never under the lock: whoever listens reads the memory at once.
+    private func changed() {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: RealGramAIMemory.didChangeNotification, object: nil)
+        }
     }
 
     /// The keys that hold notes, so they can be counted and cleared without scanning the defaults.
@@ -81,19 +104,77 @@ public final class RealGramAIMemory: @unchecked Sendable {
         return self.load(self.key(accountPeerId: accountPeerId, peerId: peerId))
     }
 
-    /// Adds a note; one with the same text replaces the older one.
-    public func add(accountPeerId: Int64, peerId: Int64?, text: String) {
+    /// The notes for a prompt, each with its number in the whole list: the pinned ones, then the user's, then the AI's
+    /// own, newest first while they fit into `promptCharacters`; given in the list's order, with how many are left out.
+    public func promptNotes(accountPeerId: Int64, peerId: Int64?) -> (notes: [(number: Int, note: Note)], omitted: Int) {
+        let all = self.notes(accountPeerId: accountPeerId, peerId: peerId).enumerated().map { (number: $0.offset + 1, note: $0.element) }
+        func rank(_ note: Note) -> Int {
+            return note.isPinned == true ? 0 : (note.isAutomatic == true ? 2 : 1)
+        }
+        let byImportance = all.sorted(by: { lhs, rhs in
+            let left = rank(lhs.note)
+            let right = rank(rhs.note)
+            return left != right ? left < right : lhs.number > rhs.number
+        })
+        var kept: [(number: Int, note: Note)] = []
+        var total = 0
+        for item in byImportance {
+            total += item.note.text.count
+            if total > RealGramAIMemory.promptCharacters && !kept.isEmpty {
+                break
+            }
+            kept.append(item)
+        }
+        return (kept.sorted(by: { $0.number < $1.number }), all.count - kept.count)
+    }
+
+    /// Letters and digits only, for telling whether two notes say the same.
+    private static func normalized(_ text: String) -> String {
+        return String(text.lowercased().replacingOccurrences(of: "ё", with: "е").unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    /// The note to drop when there are too many: the oldest of the least important kind.
+    private static func leastImportant(_ notes: [Note]) -> Int {
+        return notes.firstIndex(where: { $0.isAutomatic == true && $0.isPinned != true }) ?? notes.firstIndex(where: { $0.isPinned != true }) ?? 0
+    }
+
+    /// Adds a note. One with the same text replaces the older one; one the AI wrote by itself never replaces the user's.
+    public func add(accountPeerId: Int64, peerId: Int64?, text: String, isAutomatic: Bool = false) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty {
+        let normalized = RealGramAIMemory.normalized(text)
+        if normalized.isEmpty {
             return
         }
         self.lock.lock()
         defer { self.lock.unlock() }
         let key = self.key(accountPeerId: accountPeerId, peerId: peerId)
-        var notes = self.load(key).filter { $0.text.lowercased() != text.lowercased() }
-        notes.append(Note(text: text, timestamp: Int32(Date().timeIntervalSince1970)))
-        if notes.count > RealGramAIMemory.maxNotes {
-            notes.removeFirst(notes.count - RealGramAIMemory.maxNotes)
+        var notes = self.load(key)
+        let same = notes.filter { RealGramAIMemory.normalized($0.text) == normalized }
+        if isAutomatic && !same.isEmpty {
+            return
+        }
+        notes.removeAll(where: { RealGramAIMemory.normalized($0.text) == normalized })
+        notes.append(Note(text: text, timestamp: Int32(Date().timeIntervalSince1970), isAutomatic: isAutomatic ? true : nil, isPinned: same.contains(where: { $0.isPinned == true }) ? true : nil))
+        while notes.count > RealGramAIMemory.maxNotes {
+            notes.remove(at: RealGramAIMemory.leastImportant(notes))
+        }
+        self.store(notes, key)
+    }
+
+    /// Puts `updated` in place of `note` (nil removes it). Found by what it is, not by its number: the AI may have
+    /// changed the list since it was shown.
+    public func replace(accountPeerId: Int64, peerId: Int64?, note: Note, with updated: Note?) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let key = self.key(accountPeerId: accountPeerId, peerId: peerId)
+        var notes = self.load(key)
+        guard let index = notes.firstIndex(of: note) else {
+            return
+        }
+        if let updated, !updated.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            notes[index] = updated
+        } else {
+            notes.remove(at: index)
         }
         self.store(notes, key)
     }
@@ -132,20 +213,43 @@ public final class RealGramAIMemory: @unchecked Sendable {
         return try? JSONDecoder().decode(About.self, from: data)
     }
 
-    /// Replaces a chat's description; an empty text removes it. `lastMessageId` nil keeps the one it had.
-    public func setAbout(accountPeerId: Int64, peerId: Int64, text: String, lastMessageId: Int32?) {
+    /// Replaces a chat's description; an empty text removes it. `lastMessageId` nil keeps the one it had. Once the user
+    /// has put a hand to it, it stays marked so.
+    public func setAbout(accountPeerId: Int64, peerId: Int64, text: String, lastMessageId: Int32?, isEditedByUser: Bool = false) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let previous = self.about(accountPeerId: accountPeerId, peerId: peerId)
         self.lock.lock()
         defer { self.lock.unlock() }
         let key = self.aboutKey(accountPeerId: accountPeerId, peerId: peerId)
-        let about = About(text: text, timestamp: Int32(Date().timeIntervalSince1970), lastMessageId: lastMessageId ?? previous?.lastMessageId ?? 0)
+        let about = About(text: text, timestamp: Int32(Date().timeIntervalSince1970), lastMessageId: lastMessageId ?? previous?.lastMessageId ?? 0, isEditedByUser: isEditedByUser || previous?.isEditedByUser == true ? true : nil)
         if text.isEmpty {
             self.defaults.removeObject(forKey: key)
         } else if let data = try? JSONEncoder().encode(about) {
             self.defaults.set(data, forKey: key)
         }
         self.updateIndex(key: key, present: !text.isEmpty)
+        self.changed()
+    }
+
+    /// The chats the account's memory has anything about.
+    public func peerIds(accountPeerId: Int64) -> [Int64] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let prefix = "realgram.ai.memory.\(accountPeerId)."
+        var result = Set<Int64>()
+        for key in self.defaults.stringArray(forKey: "realgram.ai.memory.index") ?? [] where key.hasPrefix(prefix) {
+            // "<peer>", "<peer>.about" or "general".
+            if let first = key.dropFirst(prefix.count).split(separator: ".").first, let peerId = Int64(first) {
+                result.insert(peerId)
+            }
+        }
+        return result.sorted()
+    }
+
+    /// Removes a chat's notes and its description.
+    public func clearChat(accountPeerId: Int64, peerId: Int64) {
+        self.clear(accountPeerId: accountPeerId, peerId: peerId)
+        self.setAbout(accountPeerId: accountPeerId, peerId: peerId, text: "", lastMessageId: nil)
     }
 
     /// Every note of an account, in all chats and the general list; a chat's description counts as one.

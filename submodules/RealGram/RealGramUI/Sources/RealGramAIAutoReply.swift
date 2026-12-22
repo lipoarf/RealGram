@@ -209,7 +209,8 @@ public final class RealGramAIAutoReply {
         return self.statuses[EnginePeer.Id(accountPeerId)]
     }
 
-    private func report(context: AccountContext, key: Key, chat: String?, _ russian: String, _ english: String) {
+    /// `kind`: what it is in the journal; nil keeps it out of it.
+    private func report(context: AccountContext, key: Key, chat: String?, kind: RealGramAIAutoReplyJournal.Kind?, _ russian: String, _ english: String) {
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
@@ -219,6 +220,9 @@ public final class RealGramAIAutoReply {
         }
         text += ": " + RealGramStrings.t(presentationData, russian, english)
         self.statuses[key.accountPeerId] = text
+        if let kind {
+            RealGramAIAutoReplyJournal.shared.add(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64(), kind: kind, text: RealGramStrings.t(presentationData, russian, english))
+        }
     }
 
     /// Watches the newest message of every chat the account's auto-reply is on for, so a muted chat, whose messages
@@ -243,11 +247,16 @@ public final class RealGramAIAutoReply {
         guard let watch, let context = watch.context else {
             return
         }
-        let peerIds = Set(RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: context.account.peerId.toInt64()).map { EnginePeer.Id($0) })
+        let accountPeerId = context.account.peerId
+        let peerIds = RealGramAISettings.shared.isAutoReplyPaused ? Set<EnginePeer.Id>() : Set(RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId.toInt64()).map { EnginePeer.Id($0) })
         if peerIds == watch.peerIds {
             return
         }
         watch.peerIds = peerIds
+        // Turned off, here or everywhere: an answer under way does not go out either.
+        for (key, state) in self.chats where key.accountPeerId == accountPeerId && state.phase != .idle && !peerIds.contains(key.peerId) {
+            self.stop(context: context, key: key, state: state)
+        }
         if peerIds.isEmpty {
             watch.messagesDisposable.set(nil)
             return
@@ -264,6 +273,9 @@ public final class RealGramAIAutoReply {
     /// New messages of `context`'s account (any chats; the ones without auto-reply are skipped). An incoming one is
     /// answered; one the user wrote by hand meanwhile stops the answer under way.
     public func handle(context: AccountContext, messages: [EngineMessage]) {
+        if RealGramAISettings.shared.isAutoReplyPaused {
+            return
+        }
         let accountPeerId = context.account.peerId
         let now = Int32(Date().timeIntervalSince1970)
         var keys = Set<Key>()
@@ -275,7 +287,7 @@ public final class RealGramAIAutoReply {
             if !message.flags.contains(.Incoming) {
                 if let state = self.chats[key], state.phase != .idle, !self.isOwn(key: key, text: message.text) {
                     self.stop(context: context, key: key, state: state)
-                    self.report(context: context, key: key, chat: nil, "не ответил: вы ответили сами", "did not answer: you answered yourself")
+                    self.report(context: context, key: key, chat: nil, kind: .skipped, "не ответил: вы ответили сами", "did not answer: you answered yourself")
                 }
                 continue
             }
@@ -423,7 +435,7 @@ public final class RealGramAIAutoReply {
             return
         }
         guard config.isReady else {
-            self.report(context: context, key: key, chat: nil, "не ответил: ИИ не настроен (ключ API в настройках ИИ)", "did not answer: the AI is not set up (API key in AI Settings)")
+            self.report(context: context, key: key, chat: nil, kind: .error, "не ответил: ИИ не настроен (ключ API в настройках ИИ)", "did not answer: the AI is not set up (API key in AI Settings)")
             self.stop(context: context, key: key, state: state)
             return
         }
@@ -451,7 +463,7 @@ public final class RealGramAIAutoReply {
             let them = chatPeer.flatMap { $0.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder) } ?? "the other person"
             let unanswered = self.unanswered(key: key, state: state, messages: messages)
             guard let last = unanswered.last else {
-                self.report(context: context, key: key, chat: them, "не ответил: новых сообщений без ответа нет", "did not answer: nothing new to answer")
+                self.report(context: context, key: key, chat: them, kind: .skipped, "не ответил: новых сообщений без ответа нет", "did not answer: nothing new to answer")
                 self.finish(context: context, key: key, state: state)
                 return
             }
@@ -559,7 +571,7 @@ public final class RealGramAIAutoReply {
                 self.pin(context: context, key: key, state: state, id: pin, messages: messages)
             }
             if parts.isEmpty {
-                self.report(context: context, key: key, chat: them, "решил, что отвечать не нужно", "decided nothing needs an answer")
+                self.report(context: context, key: key, chat: them, kind: .skipped, "решил, что отвечать не нужно", "decided nothing needs an answer")
                 self.finish(context: context, key: key, state: state)
                 return
             }
@@ -569,7 +581,7 @@ public final class RealGramAIAutoReply {
             let now = CFAbsoluteTimeGetCurrent()
             let total = Int((now - state.lastMessageAt).rounded())
             let model = Int((now - askedAt).rounded())
-            self.report(context: context, key: key, chat: them, "ответ готов за \(total) с (модель думала \(model) с, попытка \(attempt))", "the answer was ready in \(total) s (the model took \(model) s, attempt \(attempt))")
+            self.report(context: context, key: key, chat: them, kind: nil, "ответ готов за \(total) с (модель думала \(model) с, попытка \(attempt))", "the answer was ready in \(total) s (the model took \(model) s, attempt \(attempt))")
             state.phase = .sending
             self.deliver(context: context, key: key, generation: generation, parts: parts)
         })
@@ -588,7 +600,7 @@ public final class RealGramAIAutoReply {
     /// The model failed: asked again after a moment, three times in all.
     private func failed(context: AccountContext, key: Key, state: ChatState, them: String, problem: String) {
         let attempt = state.attempt
-        self.report(context: context, key: key, chat: them, "ошибка ИИ (попытка \(attempt) из 3): \(problem)", "AI error (attempt \(attempt) of 3): \(problem)")
+        self.report(context: context, key: key, chat: them, kind: attempt >= 3 ? .error : nil, "ошибка ИИ (попытка \(attempt) из 3): \(problem)", "AI error (attempt \(attempt) of 3): \(problem)")
         if attempt >= 3 {
             self.finish(context: context, key: key, state: state)
             return
@@ -605,7 +617,7 @@ public final class RealGramAIAutoReply {
     /// The conversation needs the user: nothing goes out for these messages and a notification says why. The next
     /// message is looked at anew.
     private func handOff(context: AccountContext, key: Key, chatTitle: String, reason: String) {
-        self.report(context: context, key: key, chat: chatTitle, "оставил ответ вам: \(reason)", "left the answer to you: \(reason)")
+        self.report(context: context, key: key, chat: chatTitle, kind: .handoff, "оставил ответ вам: \(reason)", "left the answer to you: \(reason)")
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         RealGramLocalNotifications.postNotice(context: context, peerId: key.peerId, title: RealGramStrings.t(presentationData, "Ответьте сами: «\(chatTitle)»", "Answer «\(chatTitle)» yourself"), body: reason)
     }
@@ -653,6 +665,7 @@ public final class RealGramAIAutoReply {
                 replySubject = EngineMessageReplySubject(messageId: EngineMessage.Id(peerId: key.peerId, namespace: Namespaces.Message.Cloud, id: replyTo), quote: nil, innerSubject: nil)
             }
             RealGramAIAutoReplyLog.shared.record(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64(), text: part.text)
+            RealGramAIAutoReplyJournal.shared.add(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64(), kind: .sent, text: part.text)
             let _ = enqueueMessages(account: context.account, peerId: key.peerId, messages: [.message(text: part.text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: replySubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
             self.send(context: context, key: key, generation: generation, parts: parts.dropFirst(), isFirst: false)
         })

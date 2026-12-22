@@ -18,7 +18,7 @@ func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id) 
     entries.append(.item(ProfileMenuItem(kind: .realGram(title: RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant"), icon: "Bots"), action: .realGram("assistant"))))
     if peerId.namespace == Namespaces.Peer.CloudUser && peerId != context.account.peerId {
         let isOn = RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64())
-        let title = isOn ? RealGramStrings.t(presentationData, "Выключить ИИ-автоответ", "Turn AI Auto-Reply Off") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply")
+        let title = isOn ? RealGramStrings.t(presentationData, "ИИ-автоответ включён", "AI Auto-Reply Is On") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply")
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: title, icon: "Reply"), action: .realGram("autoReply"))))
         let guestIsOn = RealGramGuestAI.shared.isEnabled(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64())
         let guestTitle = guestIsOn ? RealGramStrings.t(presentationData, "Остановить ИИ для собеседника", "Stop AI for Them") : RealGramStrings.t(presentationData, "ИИ для собеседника", "AI for Them")
@@ -54,14 +54,7 @@ final class ProfileRealGramHandler: ProfileActionHandler {
         case "assistant":
             environment.push(realGramAssistantController(context: context, focusPeerId: peerId))
         case "autoReply":
-            let accountPeerId = context.account.peerId.toInt64()
-            let enabled = !RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: accountPeerId, peerId: peerId.toInt64())
-            RealGramAISettings.shared.setAutoReply(accountPeerId: accountPeerId, peerId: peerId.toInt64(), enabled: enabled)
-            var text = enabled ? RealGramStrings.t(presentationData, "ИИ будет отвечать в этом чате сам.", "The AI will answer in this chat by itself.") : RealGramStrings.t(presentationData, "ИИ-автоответ выключен.", "AI auto-reply is off.")
-            if enabled && !RealGramAISettings.shared.config.isReady {
-                text += " " + RealGramStrings.t(presentationData, "Добавьте ключ: Настройки ▸ RealGram ▸ Настройки ИИ.", "Add a key: Settings ▸ RealGram ▸ AI Settings.")
-            }
-            environment.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+            environment.push(realGramAutoReplyChatController(context: context, peerId: peerId))
         case "guestAI":
             let text = realGramToggleGuestAI(context: context, peerId: peerId)
             environment.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)

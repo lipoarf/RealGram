@@ -357,4 +357,19 @@ final class RealGramMemoryTests: XCTestCase {
         XCTAssertEqual(recap.words.first?.text, "картошка")
         XCTAssertEqual(recap.emoji.first?.count, 6)
     }
+
+    func testManners() {
+        let manners = RealGramManners(defaults: freshDefaults())
+        XCTAssertEqual(manners.prompt(accountPeerId: 1, peerId: 5), "")
+        manners.save(accountPeerId: 1, group: RealGramManners.Group(id: 1, name: "Работа", manner: "на вы", mood: .calm))
+        manners.save(accountPeerId: 1, group: RealGramManners.Group(id: 2, name: "Друзья", manner: "на ты"))
+        manners.setGroup(accountPeerId: 1, peerId: 5, groupId: 2)
+        manners.setGroup(accountPeerId: 1, peerId: 5, groupId: 1)
+        XCTAssertEqual(manners.groups(accountPeerId: 1).map { $0.peerIds }, [[5], []])
+        XCTAssertEqual(manners.effectiveMood(accountPeerId: 1, peerId: 5), .calm)
+        XCTAssertTrue(manners.prompt(accountPeerId: 1, peerId: 5).contains("на вы"))
+        manners.setMood(accountPeerId: 1, peerId: 5, mood: RealGramManners.ChatMood(mood: .quarrel))
+        XCTAssertEqual(manners.effectiveMood(accountPeerId: 1, peerId: 5), .quarrel)
+        XCTAssertEqual(manners.effectiveMood(accountPeerId: 2, peerId: 5), .usual)
+    }
 }

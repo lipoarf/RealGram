@@ -494,16 +494,14 @@ extension PeerInfoScreenNode {
                 })))
                 if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser && strongSelf.peerId != strongSelf.context.account.peerId {
                     let realGramAutoReplyOn = RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64(), peerId: strongSelf.peerId.toInt64())
-                    items.append(.action(ContextMenuActionItem(text: realGramAutoReplyOn ? RealGramStrings.t(presentationData, "Выключить ИИ-автоответ", "Turn AI Auto-Reply Off") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply"), icon: { theme in
+                    items.append(.action(ContextMenuActionItem(text: realGramAutoReplyOn ? RealGramStrings.t(presentationData, "ИИ-автоответ включён", "AI Auto-Reply Is On") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply"), icon: { theme in
                         generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.contextMenu.primaryColor)
                     }, action: { [weak self] _, f in
                         f(.dismissWithoutContent)
                         guard let self else {
                             return
                         }
-                        RealGramAISettings.shared.setAutoReply(accountPeerId: self.context.account.peerId.toInt64(), peerId: self.peerId.toInt64(), enabled: !realGramAutoReplyOn)
-                        let text = realGramAutoReplyOn ? RealGramStrings.t(presentationData, "ИИ-автоответ выключен.", "AI auto-reply is off.") : RealGramStrings.t(presentationData, "ИИ будет отвечать в этом чате сам.", "The AI will answer in this chat by itself.")
-                        self.controller?.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+                        self.controller?.push(realGramAutoReplyChatController(context: self.context, peerId: self.peerId))
                     })))
                     let realGramGuestOn = RealGramGuestAI.shared.isEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64(), peerId: strongSelf.peerId.toInt64())
                     items.append(.action(ContextMenuActionItem(text: realGramGuestOn ? RealGramStrings.t(presentationData, "Остановить ИИ для собеседника", "Stop AI for Them") : RealGramStrings.t(presentationData, "ИИ для собеседника", "AI for Them"), icon: { theme in

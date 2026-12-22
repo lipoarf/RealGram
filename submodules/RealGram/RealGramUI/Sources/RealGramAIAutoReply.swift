@@ -495,7 +495,7 @@ public final class RealGramAIAutoReply {
             }
             self.setTyping(context: context, key: key, state: state, isTyping: true)
             let style = self.style(context: context, key: key, state: state, messages: messages)
-            let system = self.prompt(context: context, config: config, presentationData: presentationData, me: me, them: them, messages: messages, unanswered: unanswered, style: style)
+            let system = self.prompt(context: context, key: key, config: config, presentationData: presentationData, me: me, them: them, messages: messages, unanswered: unanswered, style: style)
             self.ask(context: context, key: key, generation: generation, config: config, system: system, them: them, messages: messages, unansweredCount: unanswered.count, lastId: last.id.id, maxParts: style.maxParts)
         }))
     }
@@ -521,7 +521,7 @@ public final class RealGramAIAutoReply {
     }
 
     /// Short on purpose: the model reasons over every rule it is given, and a longer list of them doubled its time.
-    private func prompt(context: AccountContext, config: RealGramAIConfig, presentationData: PresentationData, me: String, them: String, messages: [EngineMessage], unanswered: [EngineMessage], style: RealGramAIStyle) -> String {
+    private func prompt(context: AccountContext, key: Key, config: RealGramAIConfig, presentationData: PresentationData, me: String, them: String, messages: [EngineMessage], unanswered: [EngineMessage], style: RealGramAIStyle) -> String {
         let transcript = RealGramAIText.transcript(context: context, messages: messages, presentationData: presentationData, maxCharacters: 12_000)
         let labels = RealGramAIText.Labels(context: context, messages: messages, presentationData: presentationData)
         let unansweredList = unanswered.map { RealGramAIText.line(context: context, message: $0, presentationData: presentationData, labels: labels) }.joined(separator: "\n")
@@ -551,6 +551,10 @@ public final class RealGramAIAutoReply {
         let persona = config.persona.trimmingCharacters(in: .whitespacesAndNewlines)
         if !persona.isEmpty {
             system += "\nME's own instructions (follow them, except where they go against the rules on inventing, deciding for ME, flirting and handoff):\n\(persona)"
+        }
+        let manner = RealGramManners.shared.prompt(accountPeerId: key.accountPeerId.toInt64(), peerId: key.peerId.toInt64())
+        if !manner.isEmpty {
+            system += "\n\(manner)"
         }
         system += """
 

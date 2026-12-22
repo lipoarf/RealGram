@@ -28,6 +28,9 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
             (realGramText(context, "Открыть чат", "Open the Chat"), false, {
                 realGramOpenChat(context: context, from: weakController, peer: peer)
             }),
+            (realGramText(context, "Настроение и группа", "Mood and Group"), false, {
+                weakController?.push(realGramAutoReplyChatController(context: context, peerId: peer.id))
+            }),
             (realGramText(context, "Что ИИ знает об этом чате", "What the AI Knows About This Chat"), false, {
                 weakController?.push(realGramAIChatMemoryController(context: context, peerId: peer.id))
             }),
@@ -48,6 +51,8 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
                 picker?.dismiss()
             }
             weakController?.push(picker)
+        } else if id == "groups" {
+            weakController?.push(realGramGroupsController(context: context))
         } else if id == "offAll" {
             let sheet = realGramActionSheet(presentationData: context.sharedContext.currentPresentationData.with { $0 }, title: realGramText(context, "Список чатов очистится. Чтобы остановить автоответы на время, хватит «Стоп».", "The list of chats will be cleared. To stop for a while, Stop is enough."), actions: [
                 (realGramText(context, "Выключить во всех чатах", "Turn Off in All Chats"), true, {
@@ -70,8 +75,8 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
         settings.setAutoReplyPaused(value)
     })
 
-    let data = combineLatest(queue: .mainQueue(), realGramAISettingsSignal(), realGramChanges(RealGramAIAutoReplyJournal.didChangeNotification), journalLimit.get())
-    |> mapToSignal { config, _, limit -> Signal<(RealGramAIConfig, [Int64], [RealGramAIAutoReplyJournal.Entry], Bool, [Int64: EnginePeer]), NoError> in
+    let data = combineLatest(queue: .mainQueue(), realGramAISettingsSignal(), realGramChanges(RealGramAIAutoReplyJournal.didChangeNotification), journalLimit.get(), realGramChanges(RealGramManners.didChangeNotification))
+    |> mapToSignal { config, _, limit, _ -> Signal<(RealGramAIConfig, [Int64], [RealGramAIAutoReplyJournal.Entry], Bool, [Int64: EnginePeer]), NoError> in
         let chats = settings.autoReplyPeerIds(accountPeerId: accountPeerId)
         let all = RealGramAIAutoReplyJournal.shared.entries(accountPeerId: accountPeerId)
         let journal = Array(all.suffix(limit).reversed())
@@ -113,14 +118,22 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
             if let last = journal.first(where: { $0.peerId == peerId }) {
                 detail = realGramJournalText(context, last)
             }
-            chatRows.append(RealGramListRow("chat.\(peerId)", .peer(peer, detail: realGramOneLine(detail), label: "")))
+            let mood = RealGramManners.shared.effectiveMood(accountPeerId: accountPeerId, peerId: peerId)
+            if mood != .usual {
+                detail = realGramMoodTitle(context, mood) + " · " + detail
+            }
+            chatRows.append(RealGramListRow("chat.\(peerId)", .peer(peer, detail: realGramOneLine(detail), label: RealGramManners.shared.group(accountPeerId: accountPeerId, peerId: peerId)?.name ?? "")))
         }
         chatRows.append(RealGramListRow("add", .action(realGramText(context, "Добавить чат", "Add a Chat"), isDestructive: false)))
         if !chats.isEmpty {
             chatRows.append(RealGramListRow("offAll", .action(realGramText(context, "Выключить во всех чатах", "Turn Off in All Chats"), isDestructive: true)))
         }
-        chatRows.append(RealGramListRow("chatsFooter", .footer(realGramText(context, "Нажмите на чат, чтобы открыть его, посмотреть память ИИ или выключить автоответ.", "Tap a chat to open it, see the AI's memory of it or turn auto-reply off."))))
+        chatRows.append(RealGramListRow("chatsFooter", .footer(realGramText(context, "Нажмите на чат, чтобы выбрать настроение и группу, открыть его, посмотреть память ИИ или выключить автоответ.", "Tap a chat to choose its mood and group, open it, see the AI's memory of it or turn auto-reply off."))))
         result.append(chatRows)
+        result.append([
+            RealGramListRow("groups", .disclosure(realGramText(context, "Группы людей", "Groups of People"), label: "\(RealGramManners.shared.groups(accountPeerId: accountPeerId).count)", icon: nil)),
+            RealGramListRow("groupsFooter", .footer(realGramText(context, "С друзьями свободно, по работе на «вы»: у каждой группы своя манера.", "Freely to friends, politely at work: each group in its own manner.")))
+        ])
 
         if !journal.isEmpty {
             var journalRows = [RealGramListRow("journalHeader", .header(realGramText(context, "ЧТО ДЕЛАЛ", "WHAT IT DID")))]

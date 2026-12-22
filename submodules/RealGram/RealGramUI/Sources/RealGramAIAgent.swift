@@ -1190,6 +1190,7 @@ public final class RealGramAIAgent {
                 let title = self.title(peer)
                 let send: () -> Void = {
                     self.say("Отправляю в «\(title)»", "Sending to «\(title)»")
+                    realGramMarkRead(context: context, peerId: peer.id, messageId: nil)
                     let replySubject = replyTo.map { EngineMessageReplySubject(messageId: EngineMessage.Id(peerId: peer.id, namespace: Namespaces.Message.Cloud, id: Int32(clamping: $0)), quote: nil, innerSubject: nil) }
                     let _ = enqueueMessages(account: context.account, peerId: peer.id, messages: [.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: replySubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).startStandalone()
                     completion("Sent to \(title).")

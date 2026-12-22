@@ -5,6 +5,28 @@ import TelegramPresentationData
 import AccountContext
 import RealGramCore
 
+/// Marks a chat read, as it is when a person answers there: up to `messageId`, or up to its newest message when nil. In
+/// ghost mode it is read on this device only, like any other chat.
+func realGramMarkRead(context: AccountContext, peerId: EnginePeer.Id, messageId: Int32?) {
+    let newest: Signal<EngineMessage.Id?, NoError>
+    if let messageId {
+        newest = .single(EngineMessage.Id(peerId: peerId, namespace: Namespaces.Message.Cloud, id: messageId))
+    } else {
+        newest = context.engine.messages.realGramRecentMessages(peerId: peerId, limit: 1, wait: 1.0)
+        |> take(1)
+        |> map { messages -> EngineMessage.Id? in
+            return messages.last(where: { $0.id.namespace == Namespaces.Message.Cloud })?.id
+        }
+    }
+    let _ = (newest
+    |> mapToSignal { id -> Signal<Bool, NoError> in
+        guard let id else {
+            return .single(false)
+        }
+        return context.engine.messages.applyMaxReadMessageIdInteractively(messageId: id)
+    }).startStandalone()
+}
+
 /// One message the AI decided to send: its text and, when it answers a particular earlier message, that message.
 struct RealGramAIReplyPart: Equatable {
     var text: String
@@ -583,6 +605,9 @@ public final class RealGramAIAutoReply {
             let model = Int((now - askedAt).rounded())
             self.report(context: context, key: key, chat: them, kind: nil, "ответ готов за \(total) с (модель думала \(model) с, попытка \(attempt))", "the answer was ready in \(total) s (the model took \(model) s, attempt \(attempt))")
             state.phase = .sending
+            // Only what the answer has seen: a message that came meanwhile stays unread until it is answered too, and
+            // so does what is left to the user.
+            realGramMarkRead(context: context, peerId: key.peerId, messageId: lastId)
             self.deliver(context: context, key: key, generation: generation, parts: parts)
         })
         state.work.set(ActionDisposable {

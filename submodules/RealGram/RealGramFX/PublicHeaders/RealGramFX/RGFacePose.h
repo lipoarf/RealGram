@@ -18,6 +18,11 @@ typedef struct {
     int outerLipsCount;
     const float *innerLips;
     int innerLipsCount;
+    /// How far the face is turned to the right of the picture and how far down it looks, in radians, when whoever found
+    /// it measured that too (`knowsTurn`). The points alone tell it by where the nose is, and noses differ.
+    float yaw;
+    float pitch;
+    int knowsTurn;
 } RGFaceLandmarks;
 
 /// Where a head is. The unit of a head is the distance between its pupils; its origin is between the eyes, x to the

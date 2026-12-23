@@ -80,6 +80,8 @@ final class FaceFinder {
         let nose: [Float]
         let outerLips: [Float]
         let innerLips: [Float]
+        /// To the right of the picture and down, in radians.
+        let turn: (yaw: Float, pitch: Float)?
         let centerX: Double
         let centerY: Double
         let size: Double
@@ -141,15 +143,28 @@ final class FaceFinder {
     }
 
     private func search(pixelBuffer: CVPixelBuffer, turn: FrameTurn) -> [Points] {
+        // The faces first: that is where Vision measures which way they look.
+        let boxesRequest = VNDetectFaceRectanglesRequest()
+        if VNDetectFaceRectanglesRequest.supportedRevisions.contains(VNDetectFaceRectanglesRequestRevision3) {
+            boxesRequest.revision = VNDetectFaceRectanglesRequestRevision3
+        }
         let request = VNDetectFaceLandmarksRequest()
         if VNDetectFaceLandmarksRequest.supportedRevisions.contains(VNDetectFaceLandmarksRequestRevision3) {
             request.revision = VNDetectFaceLandmarksRequestRevision3
         }
         #if os(macOS)
+        boxesRequest.usesCPUOnly = FaceFinder.usesCPUOnly
         request.usesCPUOnly = FaceFinder.usesCPUOnly
         #endif
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: turn.visionOrientation, options: [:])
+        let boxes: [VNFaceObservation]
         do {
+            try handler.perform([boxesRequest])
+            boxes = Array((boxesRequest.results ?? []).sorted(by: { $0.boundingBox.width * $0.boundingBox.height > $1.boundingBox.width * $1.boundingBox.height }).prefix(Self.maximumFaces))
+            if boxes.isEmpty {
+                return []
+            }
+            request.inputFaceObservations = boxes
             try handler.perform([request])
         } catch let error {
             FaceFinder.lastError = "\(error)"
@@ -157,10 +172,9 @@ final class FaceFinder {
         }
         let upright = turn.uprightSize(width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer))
         let imageSize = CGSize(width: upright.width, height: upright.height)
-        let observations = (request.results ?? []).sorted(by: { $0.boundingBox.width * $0.boundingBox.height > $1.boundingBox.width * $1.boundingBox.height })
 
         var result: [Points] = []
-        for observation in observations.prefix(Self.maximumFaces) {
+        for observation in request.results ?? [] {
             guard let landmarks = observation.landmarks,
                   let leftEye = landmarks.leftEye,
                   let rightEye = landmarks.rightEye,
@@ -181,12 +195,19 @@ final class FaceFinder {
                 return values
             }
             let box = observation.boundingBox
+            // Only this revision measures the turn; the ones before it round it to an eighth of a circle.
+            var turned: (yaw: Float, pitch: Float)?
+            let source = boxes.first(where: { $0.uuid == observation.uuid }) ?? boxes.min(by: { abs($0.boundingBox.midX - box.midX) + abs($0.boundingBox.midY - box.midY) < abs($1.boundingBox.midX - box.midX) + abs($1.boundingBox.midY - box.midY) })
+            if boxesRequest.revision == VNDetectFaceRectanglesRequestRevision3, let yaw = source?.yaw, let pitch = source?.pitch {
+                turned = (yaw.floatValue, pitch.floatValue)
+            }
             result.append(Points(
                 firstEye: read(leftEye),
                 secondEye: read(rightEye),
                 nose: read(nose),
                 outerLips: read(outerLips),
                 innerLips: read(landmarks.innerLips),
+                turn: turned,
                 centerX: Double(box.midX * imageSize.width),
                 centerY: Double((1.0 - box.midY) * imageSize.height),
                 size: Double(box.width * imageSize.width)
@@ -246,7 +267,10 @@ private extension FaceFinder.Points {
                                 outerLips: outerLips.baseAddress,
                                 outerLipsCount: Int32(outerLips.count / 2),
                                 innerLips: innerLips.baseAddress,
-                                innerLipsCount: Int32(innerLips.count / 2)
+                                innerLipsCount: Int32(innerLips.count / 2),
+                                yaw: self.turn?.yaw ?? 0.0,
+                                pitch: self.turn?.pitch ?? 0.0,
+                                knowsTurn: self.turn == nil ? 0 : 1
                             )
                             body(&landmarks)
                         }

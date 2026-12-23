@@ -114,6 +114,10 @@ for (row, picture) in pictures.enumerated() {
             try? VNImageRequestHandler(cvPixelBuffer: frame, orientation: .right).perform([request])
             for face in request.results ?? [] {
                 let degrees = 180.0 / Double.pi
+                if let pose = finder.faces(in: frame, turn: FrameTurn(quarters: 1), focal: 950.0, time: 2.5).first?.pose, let yaw = face.yaw, abs(atan2(pose.rotation.2, pose.rotation.8) - yaw.floatValue) > 0.21 {
+                    print("FAILED: the mask on \(picture.lastPathComponent) looks another way than the face")
+                    failed = true
+                }
                 print(String(format: "  Vision itself: yaw %.0f pitch %.0f roll %.0f", (face.yaw?.doubleValue ?? 0.0) * degrees, (face.pitch?.doubleValue ?? 0.0) * degrees, (face.roll?.doubleValue ?? 0.0) * degrees))
             }
         }

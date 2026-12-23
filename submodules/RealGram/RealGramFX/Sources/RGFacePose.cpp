@@ -127,8 +127,14 @@ Fit moved(const Fit &fit, const double *step) {
     return result;
 }
 
+/// Where a face looks, measured by somebody else: aside along the line of its eyes (`right`, y up) and down across it.
+struct Look {
+    double yaw, pitch, weight;
+    Point right;
+};
+
 /// Gauss and Newton: turns, moves and sizes the head until its places fall on what is seen.
-bool adjust(Fit &fit, const Match *matches, int count, double focal) {
+bool adjust(Fit &fit, const Match *matches, int count, double focal, const Look &look) {
     for (int iteration = 0; iteration < 12; iteration++) {
         double a[6][7] = {};
         const Mat3 rotation = toMatrix(fit.turn);
@@ -158,6 +164,19 @@ bool adjust(Fit &fit, const Match *matches, int count, double focal) {
                     a[r][c] += weight * (jx[r] * jx[c] + jy[r] * jy[c]);
                 }
                 a[r][6] += weight * (jx[r] * dx + jy[r] * dy);
+            }
+        }
+        // A step about the upright axis of the face turns it aside, one about the line of its eyes turns it down.
+        const double aside = rotation.m[2] * look.right.x + rotation.m[5] * look.right.y;
+        const double up = rotation.m[5] * look.right.x - rotation.m[2] * look.right.y;
+        const double off[2] = { look.yaw - std::atan2(aside, rotation.m[8]), look.pitch - std::asin(std::max(-1.0, std::min(1.0, -up))) };
+        const double axis[2][2] = { { -look.right.y, look.right.x }, { look.right.x, look.right.y } };
+        for (int k = 0; k < 2; k++) {
+            for (int r = 0; r < 2; r++) {
+                for (int c = 0; c < 2; c++) {
+                    a[r][c] += look.weight * axis[k][r] * axis[k][c];
+                }
+                a[r][6] += look.weight * axis[k][r] * off[k];
             }
         }
         // Heads look at the camera more often than not: a light pull there keeps a poor view from spinning.
@@ -382,7 +401,10 @@ int RGFaceTrackerUpdate(RGFaceTracker *tracker, const RGFaceLandmarks *landmarks
         fit.y = axes.origin.y;
         fit.scale = distance;
     }
-    if (!adjust(fit, matches, (int)(sizeof(matches) / sizeof(matches[0])), focal)) {
+    // The measured turn outweighs the points: they say how far the nose stands out, which is a long or a crooked nose as
+    // often as a turned head.
+    const Look look = { landmarks->yaw, landmarks->pitch, landmarks->knowsTurn ? 1.5 : 0.0, { axes.right.x, -axes.right.y } };
+    if (!adjust(fit, matches, (int)(sizeof(matches) / sizeof(matches[0])), focal, look)) {
         return 0;
     }
     // Turned away beyond what a camera can tell, or no face at all.

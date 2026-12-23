@@ -36,16 +36,24 @@ static std::vector<float> see(const Head &h, const std::vector<std::vector<doubl
     return result;
 }
 
-static int run(RGFaceTracker *tracker, const Head &h, double time, std::mt19937 &random, double noise, RGFacePose *pose) {
+/// `crooked` moves the nose and the lips aside, as on a face that is not quite even; `turnNoise` is how far off somebody
+/// else measures the turn, less than 0 when nobody does.
+static int run(RGFaceTracker *tracker, const Head &h, double time, std::mt19937 &random, double noise, RGFacePose *pose, double turnNoise = -1.0, double crooked = 0.0) {
     const double e = 0.075 * h.eyes, g = h.mouth * 0.5;
     auto eye = [&](double side) {
         return see(h, { { side * 0.74, 0.01, -0.12 }, { side * 0.62, e, -0.02 }, { side * 0.42, e, 0.0 }, { side * 0.27, -0.03, 0.0 }, { side * 0.42, -e, 0.0 }, { side * 0.62, -e, -0.02 } }, random, noise);
     };
     const auto a = eye(1.0), b = eye(-1.0);
-    const auto nose = see(h, { { -0.1, -0.2, 0.15 }, { -0.27, -0.60, 0.20 }, { 0.0, -0.70, 0.30 }, { 0.27, -0.60, 0.20 }, { 0.1, -0.2, 0.15 } }, random, noise);
-    const auto lips = see(h, { { -0.40, -1.08, 0.12 }, { 0.0, -0.98, 0.28 }, { 0.40, -1.08, 0.12 }, { 0.0, -1.22 - h.mouth, 0.24 } }, random, noise);
+    const auto nose = see(h, { { -0.1 + crooked, -0.2, 0.15 }, { -0.27 + crooked, -0.60, 0.20 }, { crooked, -0.70, 0.30 }, { 0.27 + crooked, -0.60, 0.20 }, { 0.1 + crooked, -0.2, 0.15 } }, random, noise);
+    const auto lips = see(h, { { -0.40 + crooked, -1.08, 0.12 }, { crooked, -0.98, 0.28 }, { 0.40 + crooked, -1.08, 0.12 }, { crooked, -1.22 - h.mouth, 0.24 } }, random, noise);
     const auto inner = see(h, { { -0.3, -1.08, 0.14 }, { 0.0, -1.06, 0.24 }, { 0.3, -1.08, 0.14 }, { 0.0, -1.08 - g * 2.0, 0.22 } }, random, noise);
-    RGFaceLandmarks landmarks = { a.data(), 6, b.data(), 6, nose.data(), 5, lips.data(), 4, inner.data(), 4 };
+    RGFaceLandmarks landmarks = { a.data(), 6, b.data(), 6, nose.data(), 5, lips.data(), 4, inner.data(), 4, 0.0f, 0.0f, 0 };
+    if (turnNoise >= 0.0) {
+        std::normal_distribution<double> shake(0.0, 1.0);
+        landmarks.yaw = (float)(h.yaw + shake(random) * turnNoise);
+        landmarks.pitch = (float)(h.pitch + shake(random) * turnNoise);
+        landmarks.knowsTurn = 1;
+    }
     return RGFaceTrackerUpdate(tracker, &landmarks, (float)kFocal, time, pose);
 }
 
@@ -80,40 +88,69 @@ int main() {
     printf("any pose: %.2f degrees off on average, %.2f at worst\n", total / 400.0, worst);
     CHECK(worst < 8.0, "%.2f", worst);
 
-    // A still head with jittering points must look still; a moving one must not be late.
-    RGFaceTracker *tracker = RGFaceTrackerCreate();
-    Head h = { 0.2, 0.05, 0.1, 500, 600, 140, 0.0, 1.0 };
-    double jitter = 0.0, lastX = 0.0, lastAngle[9] = {}, spin = 0.0;
-    for (int i = 0; i < 90; i++) {
-        run(tracker, h, i / 30.0, random, 1.0, &pose);
-        if (i > 30) {
-            jitter = std::max(jitter, std::fabs(pose.centerX - lastX));
-            double trace = 0.0;
-            for (int k = 0; k < 9; k++) {
-                trace += lastAngle[k] * pose.rotation[k];
+    // An uneven face is not a turned one, once its turn was measured, whatever way the head hangs.
+    double alone = 0.0, helped = 0.0, worstHelped = 0.0;
+    for (int i = 0; i < 400; i++) {
+        const Head h = { any(random) * 0.6, any(random) * 0.3, any(random) * 0.7, 480, 600, 140, 0.0, 1.0 };
+        const double crooked = any(random) > 0.0 ? 0.09 : -0.09;
+        for (int measured = 0; measured < 2; measured++) {
+            RGFaceTracker *tracker = RGFaceTrackerCreate();
+            const int found = run(tracker, h, 1.0, random, 0.0, &pose, measured ? 0.05 : -1.0, crooked);
+            CHECK(found == 1, "yaw %.2f pitch %.2f roll %.2f", h.yaw, h.pitch, h.roll);
+            const double error = angleTo(pose, h);
+            (measured ? helped : alone) += error / 400.0;
+            if (measured) {
+                worstHelped = std::max(worstHelped, error);
             }
-            spin = std::max(spin, acos(std::min(1.0, (trace - 1.0) / 2.0)) * 57.2958);
-        }
-        lastX = pose.centerX;
-        std::copy(pose.rotation, pose.rotation + 9, lastAngle);
-    }
-    printf("still: %.2f px and %.2f degrees between frames\n", jitter, spin);
-    CHECK(jitter < 0.8, "%.2f", jitter);
-    CHECK(spin < 1.1, "%.2f", spin);
-    double late = 0.0, lateTurn = 0.0;
-    for (int i = 0; i < 60; i++) {
-        const double t = i / 30.0;
-        h.x = 500 + 150 * sin(t * 5.0);
-        h.yaw = 0.5 * sin(t * 5.0);
-        run(tracker, h, 3.0 + t, random, 0.7, &pose);
-        if (i > 10) {
-            late = std::max(late, std::fabs(pose.centerX - h.x));
-            lateTurn = std::max(lateTurn, angleTo(pose, h));
+            RGFaceTrackerDestroy(tracker);
         }
     }
-    printf("shaking: %.1f px and %.1f degrees late at worst (moves %.0f px a frame)\n", late, lateTurn, 150 * 5.0 / 30.0);
-    CHECK(late < 14.0, "%.1f", late);
-    CHECK(lateTurn < 9.0, "%.1f", lateTurn);
+    printf("uneven face: %.1f degrees off by its points, %.1f with its turn measured (%.1f at worst)\n", alone, helped, worstHelped);
+    CHECK(helped < 5.5 && helped < alone * 0.6, "%.1f of %.1f", helped, alone);
+
+    // A still head with jittering points must look still; a moving one must not be late.
+    RGFaceTracker *tracker = nullptr;
+    Head h = {};
+    for (int measured = 0; measured < 2; measured++) {
+        const double turnNoise = measured ? 0.012 : -1.0;
+        random.seed(5);
+        if (tracker) {
+            RGFaceTrackerDestroy(tracker);
+        }
+        tracker = RGFaceTrackerCreate();
+        h = { 0.2, 0.05, 0.1, 500, 600, 140, 0.0, 1.0 };
+        double jitter = 0.0, lastX = 0.0, lastAngle[9] = {}, spin = 0.0;
+        for (int i = 0; i < 90; i++) {
+            run(tracker, h, i / 30.0, random, 1.0, &pose, turnNoise);
+            if (i > 30) {
+                jitter = std::max(jitter, std::fabs(pose.centerX - lastX));
+                double trace = 0.0;
+                for (int k = 0; k < 9; k++) {
+                    trace += lastAngle[k] * pose.rotation[k];
+                }
+                spin = std::max(spin, acos(std::min(1.0, (trace - 1.0) / 2.0)) * 57.2958);
+            }
+            lastX = pose.centerX;
+            std::copy(pose.rotation, pose.rotation + 9, lastAngle);
+        }
+        printf("%s\nstill: %.2f px and %.2f degrees between frames\n", measured ? "with the turn measured" : "by the points alone", jitter, spin);
+        CHECK(jitter < 0.8, "%.2f", jitter);
+        CHECK(spin < (measured ? 0.8 : 1.3), "%.2f", spin);
+        double late = 0.0, lateTurn = 0.0;
+        for (int i = 0; i < 60; i++) {
+            const double t = i / 30.0;
+            h.x = 500 + 150 * sin(t * 5.0);
+            h.yaw = 0.5 * sin(t * 5.0);
+            run(tracker, h, 3.0 + t, random, 0.7, &pose, turnNoise);
+            if (i > 10) {
+                late = std::max(late, std::fabs(pose.centerX - h.x));
+                lateTurn = std::max(lateTurn, angleTo(pose, h));
+            }
+        }
+        printf("shaking: %.1f px and %.1f degrees late at worst (moves %.0f px a frame)\n", late, lateTurn, 150 * 5.0 / 30.0);
+        CHECK(late < 14.0, "%.1f", late);
+        CHECK(lateTurn < (measured ? 6.0 : 9.0), "%.1f", lateTurn);
+    }
 
     h = { 0, 0, 0, 500, 600, 140, 0.0, 1.0 };
     for (int i = 0; i < 30; i++) {

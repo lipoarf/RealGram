@@ -31,6 +31,9 @@ Hooks outside: `Camera/CameraRoundVideoEffect.swift` and `CameraNeo.captureOutpu
 - Only the modern round video camera (`CameraNeo`) has the hook; on the legacy one the pickers do not show.
 - `ManagedAudioRecorderImpl.setChangesVoice` is set by the chat only. The story reply's recorder has no picker, so it
   must not change the voice.
+- **Which way a mask looks comes mostly from Vision's own measurement** (`VNDetectFaceRectanglesRequest`, revision 3,
+  first; the landmarks then look at the faces it found). By the points alone an uneven nose turned the mask by up to 20
+  degrees.
 - Only `fox` and `boss` leave a part of the face open: only they are drawn with the invisible head that hides what is
   behind the wearer's own face (`MaskShape.isOpen`).
 

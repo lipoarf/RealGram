@@ -10,11 +10,12 @@ import UIKitRuntimeUtils
 /// The masks in a row that turns under a glass lens: what stands in the lens is worn.
 public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
     private final class Item: UIView {
-        let mask: RealGramFaceMask
+        /// Not `mask`: a view has one of its own.
+        let face: RealGramFaceMask
         let imageView: UIImageView
 
         init(mask: RealGramFaceMask, image: UIImage?, isRussian: Bool) {
-            self.mask = mask
+            self.face = mask
             self.imageView = UIImageView(image: image)
             self.imageView.contentMode = .scaleAspectFit
 
@@ -163,7 +164,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
         for (index, item) in self.items.enumerated() {
             item.transform = .identity
             item.frame = CGRect(x: sideInset + step * CGFloat(index), y: 0.0, width: side, height: side)
-            let inset = item.mask == .none ? floor(side * 0.28) : floor(side * 0.12)
+            let inset = item.face == .none ? floor(side * 0.28) : floor(side * 0.12)
             item.imageView.frame = item.bounds.insetBy(dx: inset, dy: inset)
             item.imageView.tintColor = appearance.foreground
         }
@@ -203,8 +204,8 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
         guard let item = recognizer.view as? Item else {
             return
         }
-        self.scroll(to: item.mask, animated: true)
-        if item.mask == self.centered {
+        self.scroll(to: item.face, animated: true)
+        if item.face == self.centered {
             self.apply()
         }
     }
@@ -245,7 +246,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
 
     private func updateAccessibility() {
         for item in self.items {
-            item.accessibilityTraits = item.mask == self.wornMask ? [.button, .selected] : [.button]
+            item.accessibilityTraits = item.face == self.wornMask ? [.button, .selected] : [.button]
         }
     }
 
@@ -267,7 +268,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
         self.updateItems()
         let step = layoutState.side + self.spacing(layoutState.side)
         let index = min(self.items.count - 1, max(0, Int((scrollView.contentOffset.x / step).rounded())))
-        let mask = self.items[index].mask
+        let mask = self.items[index].face
         guard mask != self.centered else {
             return
         }

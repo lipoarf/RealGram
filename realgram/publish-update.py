@@ -52,10 +52,13 @@ def main():
     newest = max(releases, key=lambda release: release["number"])
     current = gh("api", f"repos/{UPDATES_REPO}/contents/updates.json", check=False)
     current = json.loads(current) if current else None
+    published = json.loads(base64.b64decode(current["content"])) if current else {}
     manifest = {"releases": releases}
+    # RealGram for Windows reads the same file; its part is written by the script in RealGram-Desktop.
+    if published.get("windows"):
+        manifest["windows"] = published["windows"]
 
     if sys.argv[1] == "--manifest-only":
-        published = json.loads(base64.b64decode(current["content"])) if current else {}
         if published.get("package"):
             manifest["package"] = published["package"]
     else:

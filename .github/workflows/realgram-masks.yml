@@ -1,0 +1,31 @@
+# RealGram — быстрая проверка масок и голосов на macOS: те же шейдеры и поиск лица, что в приложении, на лицах со старых
+# картин. Картинки — в артефакте masks.
+name: RealGram masks
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "realgram/masks/**"
+      - "submodules/RealGram/RealGramFX/**"
+      - "submodules/RealGram/RealGramMasks/**"
+      - ".github/workflows/realgram-masks.yml"
+
+concurrency:
+  group: realgram-masks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  masks:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: bash realgram/masks/check/run.sh "$RUNNER_TEMP/masks"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: masks
+          path: ${{ runner.temp }}/masks
+          if-no-files-found: ignore

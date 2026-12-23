@@ -40,6 +40,7 @@ private enum RealGramSettingsPage: Int32 {
     case watchdog = -84
     case translation = -83
     case recap = -82
+    case effects = -40
     case archive = 241
     case storage = 242
     case background = 361
@@ -49,6 +50,8 @@ private enum RealGramSettingsPage: Int32 {
         switch self {
         case .digest, .autoReply, .memory, .voice, .guest, .watchdog, .translation, .recap:
             return .ai
+        case .effects:
+            return .effects
         case .archive, .storage:
             return .messages
         case .background:
@@ -76,6 +79,8 @@ private enum RealGramSettingsPage: Int32 {
             return RealGramIcons.translationSettingsIcon
         case .recap:
             return RealGramIcons.recapSettingsIcon
+        case .effects:
+            return RealGramIcons.effectsSettingsIcon
         case .archive:
             return RealGramIcons.archiveSettingsIcon
         case .storage:
@@ -91,6 +96,7 @@ private enum RealGramSettingsPage: Int32 {
 private enum RealGramSettingsSection: Int32 {
     case updates
     case ai
+    case effects
     case ghost
     case ghostParts
     case messages
@@ -113,6 +119,9 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     case aiSettings(String, String)
     case autopilot(String)
     case aiFooter(String)
+
+    case effectsHeader(String)
+    case effectsFooter(String)
 
     case ghostHeader(String)
     case ghostMode(String, Bool)
@@ -169,6 +178,8 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return RealGramSettingsSection.updates.rawValue
         case .aiHeader, .aiAssistant, .aiSettings, .autopilot, .aiFooter:
             return RealGramSettingsSection.ai.rawValue
+        case .effectsHeader, .effectsFooter:
+            return RealGramSettingsSection.effects.rawValue
         case .ghostHeader, .ghostMode:
             return RealGramSettingsSection.ghost.rawValue
         case .ghostPartsHeader, .ghostNoReadReceipts, .ghostNoOnline, .ghostNoTyping, .ghostNoStoryViews, .ghostFooter:
@@ -210,6 +221,10 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return -7
         case .aiFooter:
             return -6
+        case .effectsHeader:
+            return -5
+        case .effectsFooter:
+            return -3
         case .ghostHeader:
             return 0
         case .ghostMode:
@@ -306,9 +321,9 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
         switch self {
         case let .hero(hero):
             return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
-        case let .aiHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text):
+        case let .aiHeader(text), let .effectsHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .aiFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .backupFooter(text), let .credit(text):
+        case let .aiFooter(text), let .effectsFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .backupFooter(text), let .credit(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .page(page, title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: page.icon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
@@ -442,6 +457,10 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     entries.append(.autopilot(t("Автопилот канала", "Channel Autopilot")))
     entries.append(.aiFooter(t("Ассистент читает чаты, пишет людям от вашего имени, пересказывает переписки и отвечает сам в выбранных чатах. В чате: долгое нажатие на сообщение ▸ «ИИ». В профиле: «…» ▸ «ИИ-автоответ».", "The assistant reads chats, writes to people for you, sums up conversations and answers by itself in the chats you choose. In a chat: long-press a message ▸ AI. In a profile: … ▸ AI Auto-Reply.")))
 
+    entries.append(.effectsHeader(t("КРУЖОЧКИ И ГОЛОСОВЫЕ", "VIDEO AND VOICE MESSAGES")))
+    entries.append(.page(.effects, t("Маски и голоса", "Masks and Voices"), ""))
+    entries.append(.effectsFooter(t("Живая маска на лице в кружочке и голос робота, демона, рации или гелия. Видят и слышат все, даже в обычном Telegram.", "A live mask on your face in a video message and a robot's, a demon's, a walkie-talkie's or a helium voice. Everybody sees and hears them, even on ordinary Telegram.")))
+
     entries.append(.ghostHeader(strings.ghostHeader))
     entries.append(.ghostMode(strings.ghostMode, values.ghostEnabled))
 
@@ -555,6 +574,8 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
             pushControllerImpl?(realGramTranslationChatsController(context: context))
         case .recap:
             pushControllerImpl?(realGramRecapController(context: context))
+        case .effects:
+            pushControllerImpl?(realGramEffectsController(context: context))
         case .archive:
             pushControllerImpl?(realGramArchiveController(context: context))
         case .storage:

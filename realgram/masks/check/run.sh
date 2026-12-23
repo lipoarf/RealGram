@@ -19,6 +19,22 @@ module RealGramFX {
 }
 MAP
 
+# RealGram's logic, the choice of a mask and a voice among it.
+mkdir -p "$WORK/core"
+ln -s "$ROOT/submodules/RealGram/RealGramCore/Sources" "$WORK/core/Sources"
+ln -s "$ROOT/submodules/RealGram/RealGramCore/Tests" "$WORK/core/Tests"
+cat > "$WORK/core/Package.swift" <<PACKAGE
+// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(name: "RealGramCore", platforms: [.macOS(.v13)], targets: [
+    .target(name: "RealGramCore", path: "Sources"),
+    .testTarget(name: "RealGramCoreTests", dependencies: ["RealGramCore"], path: "Tests")
+])
+PACKAGE
+swift test --package-path "$WORK/core" > "$OUT/core-tests.txt" 2>&1 || { grep -E "error|failed" "$OUT/core-tests.txt" | head -40; exit 1; }
+grep "Executed" "$OUT/core-tests.txt" | tail -1
+
 # The app's own rules for warnings.
 swiftc -typecheck -warnings-as-errors -module-name RealGramMasks -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios15.0 -I "$WORK/RealGramFX" "$MASKS"/Sources/Engine/*.swift
 echo "engine: compiles for iOS"

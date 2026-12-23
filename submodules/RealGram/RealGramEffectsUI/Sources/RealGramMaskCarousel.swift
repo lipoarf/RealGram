@@ -13,7 +13,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
         let mask: RealGramFaceMask
         let imageView: UIImageView
 
-        init(mask: RealGramFaceMask, image: UIImage?) {
+        init(mask: RealGramFaceMask, image: UIImage?, isRussian: Bool) {
             self.mask = mask
             self.imageView = UIImageView(image: image)
             self.imageView.contentMode = .scaleAspectFit
@@ -22,7 +22,8 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
 
             self.addSubview(self.imageView)
             self.isAccessibilityElement = true
-            self.accessibilityLabel = mask == .none ? mask.title : "Маска: \(mask.title)"
+            let title = mask.title(isRussian: isRussian)
+            self.accessibilityLabel = mask == .none ? title : (isRussian ? "Маска: " : "Mask: ") + title
             self.accessibilityTraits = .button
         }
 
@@ -57,6 +58,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
     private let titleLabel: UILabel
     private var items: [Item] = []
     private let hapticFeedback = HapticFeedback()
+    private let isRussian: Bool
 
     private var wornMask: RealGramFaceMask
     /// The mask in the lens, which is worn once it stays there.
@@ -65,7 +67,8 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
     private var applyTimer: Foundation.Timer?
     private var ignoresScrolling = false
 
-    public init(mask: RealGramFaceMask, icon: (RealGramFaceMask) -> UIImage?) {
+    public init(mask: RealGramFaceMask, isRussian: Bool, icon: (RealGramFaceMask) -> UIImage?) {
+        self.isRussian = isRussian
         self.wornMask = mask
         self.centered = mask
         self.lensView = GlassBackgroundView()
@@ -102,7 +105,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
         self.scrollContainer.addSubview(self.scrollView)
 
         for mask in RealGramFaceMask.allCases {
-            let item = Item(mask: mask, image: mask == .none ? RealGramIcons.noMask(side: 30.0) : icon(mask))
+            let item = Item(mask: mask, image: mask == .none ? RealGramIcons.noMask(side: 30.0) : icon(mask), isRussian: isRussian)
             item.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.itemTapped(_:))))
             self.items.append(item)
             self.scrollView.addSubview(item)
@@ -226,7 +229,7 @@ public final class RealGramMaskCarousel: UIView, UIScrollViewDelegate {
         guard let layoutState = self.layoutState else {
             return
         }
-        self.titleLabel.text = self.centered.title
+        self.titleLabel.text = self.centered.title(isRussian: self.isRussian)
         self.titleLabel.sizeToFit()
         let labelSize = CGSize(width: ceil(self.titleLabel.bounds.width), height: ceil(self.titleLabel.bounds.height))
         let size = CGSize(width: labelSize.width + 18.0, height: RealGramMaskCarousel.titleHeight)

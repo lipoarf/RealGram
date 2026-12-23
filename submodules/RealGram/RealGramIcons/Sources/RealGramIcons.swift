@@ -108,6 +108,11 @@ public enum RealGramIcons {
                 text.draw(at: CGPoint(x: (side - size.width) / 2.0, y: (side - size.height) / 2.0))
                 return
             }
+            if name == "realgram.mask" {
+                UIColor.white.setFill()
+                RealGramShape.draw(RealGramShape.mask, in: bounds.insetBy(dx: side * 0.2, dy: side * 0.2))
+                return
+            }
             let configuration = UIImage.SymbolConfiguration(pointSize: side * 0.44, weight: .semibold)
             if let symbol = UIImage(systemName: name, withConfiguration: configuration)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
                 // Wide symbols are made to fit.

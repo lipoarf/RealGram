@@ -29,6 +29,7 @@ swift_library(
         "//submodules/AccountContext",
         "//submodules/RealGram/RealGramUI:RealGramUI",
         "//submodules/RealGram/RealGramCore:RealGramCore",
+        "//submodules/RealGram/RealGramEffectsUI:RealGramEffectsUI",
         "//submodules/TouchDownGesture",
         "//submodules/ImageTransparency",
         "//submodules/ActivityIndicator",

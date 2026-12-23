@@ -403,4 +403,43 @@ final class RealGramMemoryTests: XCTestCase {
         XCTAssertEqual(manners.effectiveMood(accountPeerId: 1, peerId: 5), .quarrel)
         XCTAssertEqual(manners.effectiveMood(accountPeerId: 2, peerId: 5), .usual)
     }
+
+    func testEffectsAreKept() {
+        let defaults = freshDefaults()
+        let effects = RealGramEffects(defaults: defaults)
+        XCTAssertEqual(effects.values, .defaults)
+        effects.update {
+            $0.voice = .demon
+            $0.mask = .fox
+        }
+        XCTAssertEqual(RealGramEffects(defaults: defaults).values.activeVoice, .demon)
+        effects.recordingBegins()
+        XCTAssertEqual(effects.values.activeMask, .fox)
+
+        // Not offered, they are not on either: there would be no way to take them off.
+        effects.update { $0.offersMasks = false }
+        XCTAssertEqual(effects.values.activeMask, RealGramFaceMask.none)
+        XCTAssertEqual(effects.values.mask, .fox)
+    }
+
+    func testEffectsOfOneRecording() {
+        let effects = RealGramEffects(defaults: freshDefaults())
+        effects.update {
+            $0.remembersChoice = false
+            $0.voice = .helium
+            $0.mask = .robot
+        }
+        XCTAssertEqual(effects.values.activeVoice, .helium)
+        effects.recordingBegins()
+        XCTAssertEqual(effects.values.voice, RealGramVoiceEffect.none)
+        XCTAssertEqual(effects.values.mask, RealGramFaceMask.none)
+        XCTAssertTrue(effects.values.offersVoices)
+    }
+
+    func testReleasesAreInOrder() throws {
+        let releases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(realGramReleasesJSON.utf8)) as? [[String: Any]])
+        let numbers = releases.compactMap { $0["number"] as? Int }
+        XCTAssertEqual(numbers.count, releases.count)
+        XCTAssertEqual(numbers, Array(numbers.sorted().reversed()))
+    }
 }

@@ -73,19 +73,19 @@ public final class RealGramVoiceStrip: UIView {
         let label: UILabel
         let labelWidth: CGFloat
 
-        init(voice: RealGramVoiceEffect) {
+        init(voice: RealGramVoiceEffect, isRussian: Bool) {
             self.voice = voice
             self.iconView = UIImageView(image: RealGramIcons.voice(voice.icon, side: 22.0))
             self.label = UILabel()
             self.label.font = Font.semibold(15.0)
-            self.label.text = voice.title
+            self.label.text = voice.title(isRussian: isRussian)
             self.label.sizeToFit()
             self.labelWidth = ceil(self.label.bounds.width)
 
             super.init(frame: CGRect())
 
             self.isExclusiveTouch = false
-            self.accessibilityLabel = "Голос: \(voice.title)"
+            self.accessibilityLabel = (isRussian ? "Голос: " : "Voice: ") + voice.title(isRussian: isRussian)
             self.iconView.isUserInteractionEnabled = false
             self.label.isUserInteractionEnabled = false
             self.addSubview(self.iconView)
@@ -131,12 +131,12 @@ public final class RealGramVoiceStrip: UIView {
     private var voice: RealGramVoiceEffect
     private var layoutState: LayoutState?
 
-    public init(voice: RealGramVoiceEffect) {
+    public init(voice: RealGramVoiceEffect, isRussian: Bool) {
         self.voice = voice
         self.backgroundView = GlassBackgroundView()
         self.highlightView = UIView()
         self.highlightView.isUserInteractionEnabled = false
-        self.items = RealGramVoiceEffect.allCases.map { Item(voice: $0) }
+        self.items = RealGramVoiceEffect.allCases.map { Item(voice: $0, isRussian: isRussian) }
 
         super.init(frame: CGRect())
 

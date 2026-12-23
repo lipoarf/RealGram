@@ -22,6 +22,24 @@ public enum RealGramVoiceEffect: String, CaseIterable {
             return "Гелий"
         }
     }
+
+    public func title(isRussian: Bool) -> String {
+        if isRussian {
+            return self.title
+        }
+        switch self {
+        case .none:
+            return "Normal"
+        case .robot:
+            return "Robot"
+        case .demon:
+            return "Demon"
+        case .radio:
+            return "Radio"
+        case .helium:
+            return "Helium"
+        }
+    }
 }
 
 /// A mask worn on the face in a round video. The raw value is also the name of its shape and picture.
@@ -56,6 +74,32 @@ public enum RealGramFaceMask: String, CaseIterable {
             return "Сталкер"
         case .boss:
             return "Босс"
+        }
+    }
+
+    public func title(isRussian: Bool) -> String {
+        if isRussian {
+            return self.title
+        }
+        switch self {
+        case .none:
+            return "No Mask"
+        case .robot:
+            return "Robot"
+        case .demon:
+            return "Demon"
+        case .skull:
+            return "Skull"
+        case .neon:
+            return "Neon"
+        case .fox:
+            return "Fox"
+        case .alien:
+            return "Alien"
+        case .gas:
+            return "Stalker"
+        case .boss:
+            return "Boss"
         }
     }
 

@@ -67,6 +67,7 @@ import RichTextEditorUIKit
 import RichTextEditorCore
 import RealGramUI
 import RealGramCore
+import RealGramEffectsUI
 
 /// The chat composer's inline custom-emoji view already exposes `dynamicColor` (forwarding to its backing
 /// `InlineStickerItemLayer`), so it satisfies the editor's emoji-view contract as-is. Declared here (the one
@@ -423,6 +424,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     public static var raisedEdgeEffectTransition: ContainedViewLayoutTransition {
         return chatInputDictationLayoutTransition
     }
+
+    /// The voices over the panel while a voice message is recorded, and where the field and the microphone are
+    /// (`updateVoiceStrip`).
+    var voiceStrip: RealGramVoiceStrip?
+    var voiceStripGeometry: (fieldFrame: CGRect, micFrame: CGRect)?
 
     private var dictationStorage: ChatTextInputPanelDictation?
     /// The chat whose "Always use in this chat" AI parameters are followed.
@@ -4126,9 +4132,11 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         mediaActionButtonsTransition.updatePosition(node: self.mediaActionButtons, position: mediaActionButtonsFrame.offsetBy(dx: -mediaActionButtonsOffset.x, dy: -mediaActionButtonsOffset.y).center)
         transition.updateBounds(node: self.mediaActionButtons, bounds: CGRect(origin: CGPoint(), size: mediaActionButtonsFrame.size))
         self.updateAlwaysAI(peerId: interfaceState.chatLocation.peerId)
+        self.voiceStripGeometry = (textInputContainerBackgroundFrame, mediaActionButtonsFrame)
         if let dictation = self.dictationStorage {
             dictation.updateLayout(fieldFrame: textInputContainerBackgroundFrame, cornerRadius: floor(minimalInputHeight * 0.5), micFrame: mediaActionButtonsFrame, accessoryFrame: dictationAccessoryFrame, transition: transition)
         }
+        self.updateVoiceStrip(transition: transition)
         if let (rect, containerSize) = self.absoluteRect {
             self.mediaActionButtons.updateAbsoluteRect(CGRect(x: rect.origin.x + mediaActionButtonsFrame.origin.x, y: rect.origin.y + mediaActionButtonsFrame.origin.y, width: mediaActionButtonsFrame.width, height: mediaActionButtonsFrame.height), within: containerSize, transition: transition)
         }

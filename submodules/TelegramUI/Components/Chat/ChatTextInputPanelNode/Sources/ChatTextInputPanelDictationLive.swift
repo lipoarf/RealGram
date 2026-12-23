@@ -1193,6 +1193,7 @@ extension ChatTextInputPanelDictation {
         self.landLiveWords(live, animated: false)
         self.releaseHeldLockPanel()
         self.live = nil
+        self.panel?.updateVoiceStrip(transition: chatInputDictationLayoutTransition)
         // Not again while this recording goes on (`chatInputDictationLiveStarts`).
         self.liveEndedRecorder = live.recorder
         // The next recording has its own icon again (this face goes with the circle it is on).
@@ -2029,6 +2030,9 @@ extension ChatTextInputPanelDictation {
         }
         let previousOccupiedHeight = live.card.occupiedHeight
         live.card.update(theme: theme, texts: texts, inputFieldFrame: inputFieldFrame, fontSize: fontSize, sendColumnFrame: sendColumnFrame, sendIcon: panel.sendActionButtons.sendButton.imageNode.image, sendGlyphColor: chatInputDictationSendGlyphColor(theme: theme), textWidth: textWidth, transition: transition)
+        if !live.isRecordingOver {
+            panel.updateVoiceStrip(transition: transition)
+        }
         if releasesRecordingWidth, abs(live.card.occupiedHeight - previousOccupiedHeight) > 0.5 {
             // Wider over the draft, its lines may be fewer: what it covers of the chat changes (the chat's fade goes with
             // it), once this layout of the composer's is done.

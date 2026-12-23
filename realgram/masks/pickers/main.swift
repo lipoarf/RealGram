@@ -56,7 +56,7 @@ private final class ViewController: UIViewController {
             microphone.backgroundColor = UIColor(red: 0.0, green: 0.48, blue: 1.0, alpha: 1.0)
             microphone.layer.cornerRadius = 50.0
             screen.addSubview(microphone)
-            let strip = RealGramVoiceStrip(voice: scene.voice)
+            let strip = RealGramVoiceStrip(voice: scene.voice, isRussian: true)
             strip.frame = CGRect(x: 8.0, y: 92.0, width: scene.size.width - 8.0 - 74.0, height: 40.0)
             screen.addSubview(strip)
             strip.update(size: strip.bounds.size, style: .row, alignment: .leading, appearance: appearance, transition: .immediate)
@@ -91,7 +91,7 @@ private final class ViewController: UIViewController {
 
         let layout = videoMessageCameraEffectsLayout(containerSize: container, previewFrame: circleFrame, safeInsets: UIEdgeInsets(), controlsMaxX: sideInset + 91.0, offersMasks: true, offersVoices: true)
         if let masks = layout.masks {
-            let carousel = RealGramMaskCarousel(mask: scene.mask, icon: { mask in
+            let carousel = RealGramMaskCarousel(mask: scene.mask, isRussian: true, icon: { mask in
                 guard let path = Bundle.main.path(forResource: "mask-\(mask.rawValue)@3x", ofType: "png"), let data = FileManager.default.contents(atPath: path) else {
                     return nil
                 }
@@ -102,7 +102,7 @@ private final class ViewController: UIViewController {
             carousel.update(size: masks.frame.size, side: masks.side, showsTitle: masks.showsTitle, appearance: appearance)
         }
         if let voices = layout.voices {
-            let strip = RealGramVoiceStrip(voice: scene.voice)
+            let strip = RealGramVoiceStrip(voice: scene.voice, isRussian: true)
             strip.frame = voices.frame
             screen.addSubview(strip)
             strip.update(size: voices.frame.size, style: voices.isRow ? .row : .button, alignment: voices.isCentered ? .center : .leading, appearance: appearance, transition: .immediate)

@@ -1257,6 +1257,7 @@ public class VideoMessageCameraScreen: ViewController {
             let values = RealGramEffects.shared.values
             let effectsLayout = videoMessageCameraEffectsLayout(containerSize: containerSize, previewFrame: previewFrame, safeInsets: layout.safeInsets, controlsMaxX: leadingInset + controlsWidth, offersMasks: values.offersMasks, offersVoices: values.offersVoices)
             let theme = self.presentationData.theme
+            let isRussian = self.presentationData.strings.baseLanguageCode.hasPrefix("ru")
             let appearance = RealGramEffectsAppearance(isDark: theme.overallDarkAppearance, foreground: theme.chat.inputPanel.panelControlColor)
             
             if let masks = effectsLayout.masks {
@@ -1267,7 +1268,7 @@ public class VideoMessageCameraScreen: ViewController {
                     maskCarousel = current
                 } else {
                     masksTransition = .immediate
-                    maskCarousel = RealGramMaskCarousel(mask: effects.mask, icon: { RealGramMaskResources.icon($0) })
+                    maskCarousel = RealGramMaskCarousel(mask: effects.mask, isRussian: isRussian, icon: { RealGramMaskResources.icon($0) })
                     maskCarousel.onSelect = { [weak self] mask in
                         self?.selectMask(mask)
                     }
@@ -1292,7 +1293,7 @@ public class VideoMessageCameraScreen: ViewController {
                     voiceStrip = current
                 } else {
                     voicesTransition = .immediate
-                    voiceStrip = RealGramVoiceStrip(voice: effects.voice)
+                    voiceStrip = RealGramVoiceStrip(voice: effects.voice, isRussian: isRussian)
                     voiceStrip.onSelect = { [weak self] voice in
                         self?.effects?.voice = voice
                         RealGramEffects.shared.update { $0.voice = voice }

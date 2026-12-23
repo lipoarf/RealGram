@@ -232,6 +232,7 @@ swift_library(
         "//submodules/ShareItems/Impl:ShareItemsImpl",
         "//submodules/SettingsUI:SettingsUI",
         "//submodules/RealGram/RealGramCore:RealGramCore",
+        "//submodules/RealGram/RealGramMasks:RealGramMasks",
         "//submodules/RealGram/RealGramUI:RealGramUI",
         "//submodules/UrlHandling:UrlHandling",
         "//submodules/HexColor:HexColor",

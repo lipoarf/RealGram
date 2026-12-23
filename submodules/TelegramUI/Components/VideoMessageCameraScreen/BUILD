@@ -46,6 +46,9 @@ swift_library(
         "//submodules/TelegramUI/Components/ChatControllerInteraction",
         "//submodules/TelegramUI/Components/LottieComponent",
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
+        "//submodules/RealGram/RealGramCore:RealGramCore",
+        "//submodules/RealGram/RealGramEffectsUI:RealGramEffectsUI",
+        "//submodules/RealGram/RealGramMasks:RealGramMasks",
     ],
     visibility = [
         "//visibility:public",

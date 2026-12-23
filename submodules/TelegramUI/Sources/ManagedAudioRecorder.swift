@@ -10,6 +10,8 @@ import OpusBinding
 import ChatPresentationInterfaceState
 import AudioWaveform
 import FFMpegBinding
+import RealGramCore
+import RealGramMasks
 
 private let kOutputBus: UInt32 = 0
 private let kInputBus: UInt32 = 1
@@ -187,6 +189,12 @@ final class ManagedAudioRecorderContext {
     
     private var processSamples = false
     private let sampleTaps = Bag<(UnsafeBufferPointer<Int16>, Double) -> Void>()
+    
+    /// Records with the voice chosen in RealGram: only where it can be chosen, the chat's recorder.
+    var changesVoice = false
+    private var voiceChanger: VoiceMessageChanger?
+    /// The voice has sounded to its end, and what the microphone still had is not to follow it.
+    private var isVoiceFinished = false
     
     private var toneTimer: SwiftSignalKit.Timer?
     private var idleTimerExtensionDisposable: Disposable?
@@ -442,6 +450,7 @@ final class ManagedAudioRecorderContext {
         assert(self.queue.isCurrent())
         
         self.paused = false
+        self.isVoiceFinished = false
     
         if self.audioSessionDisposable == nil {
             let queue = self.queue
@@ -531,6 +540,8 @@ final class ManagedAudioRecorderContext {
     func stop() {
         assert(self.queue.isCurrent())
         
+        self.finishVoice()
+        
         let state = self.oggWriter.pause()
         
         self.paused = true
@@ -594,7 +605,7 @@ final class ManagedAudioRecorderContext {
             free(buffer.mData)
         }
         
-        if !self.processSamples {
+        if !self.processSamples || self.isVoiceFinished {
             return
         }
         
@@ -606,6 +617,43 @@ final class ManagedAudioRecorderContext {
             }
         }
         
+        // After the taps: speech is written out from the voice as it is.
+        if let data = buffer.mData {
+            self.changeVoice(data.assumingMemoryBound(to: Int16.self), count: Int(buffer.mDataByteSize) / 2)
+        }
+        
+        self.encode(UnsafeRawBufferPointer(start: buffer.mData, count: buffer.mData == nil ? 0 : Int(buffer.mDataByteSize)), updatesRecordingState: true)
+    }
+    
+    private func changeVoice(_ samples: UnsafeMutablePointer<Int16>, count: Int) {
+        guard self.changesVoice else {
+            return
+        }
+        let values = RealGramEffects.shared.values
+        if self.voiceChanger == nil {
+            guard values.offersVoices else {
+                return
+            }
+            self.voiceChanger = VoiceMessageChanger(sampleRate: 48000.0, voice: values.activeVoice)
+        }
+        self.voiceChanger?.process(samples, count: count, voice: values.activeVoice)
+    }
+    
+    private func finishVoice() {
+        guard let voiceChanger = self.voiceChanger, !self.isVoiceFinished else {
+            return
+        }
+        self.isVoiceFinished = true
+        let tail = voiceChanger.finish()
+        // A tap too short to be sent must not become long enough by its echo.
+        if self.oggWriter.encodedDuration() >= 0.5 {
+            tail.withUnsafeBytes { bytes in
+                self.encode(bytes, updatesRecordingState: false)
+            }
+        }
+    }
+    
+    private func encode(_ buffer: UnsafeRawBufferPointer, updatesRecordingState: Bool) {
         let millisecondsPerPacket = 60
         let encoderPacketSizeInBytes = 16000 / 1000 * millisecondsPerPacket * 2
         
@@ -631,10 +679,10 @@ final class ManagedAudioRecorderContext {
                         self.audioBuffer.replaceSubrange(0 ..< takenBytes, with: Data())
                         currentEncoderPacketSize += takenBytes
                     }
-                } else if bufferOffset < Int(buffer.mDataByteSize) {
-                    let takenBytes = min(Int(buffer.mDataByteSize) - bufferOffset, encoderPacketSizeInBytes - currentEncoderPacketSize)
+                } else if bufferOffset < buffer.count {
+                    let takenBytes = min(buffer.count - bufferOffset, encoderPacketSizeInBytes - currentEncoderPacketSize)
                     if takenBytes != 0 {
-                        memcpy(currentEncoderPacket.advanced(by: currentEncoderPacketSize), buffer.mData?.advanced(by: bufferOffset), takenBytes)
+                        memcpy(currentEncoderPacket.advanced(by: currentEncoderPacketSize), buffer.baseAddress?.advanced(by: bufferOffset), takenBytes)
 
                         bufferOffset += takenBytes
                         currentEncoderPacketSize += takenBytes
@@ -653,7 +701,7 @@ final class ManagedAudioRecorderContext {
                 self.oggWriter.writeFrame(currentEncoderPacket.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(currentEncoderPacketSize))
                 
                 let timestamp = CACurrentMediaTime()
-                if self.recordingStateUpdateTimestamp == nil || self.recordingStateUpdateTimestamp! < timestamp + 0.1 {
+                if updatesRecordingState, self.recordingStateUpdateTimestamp == nil || self.recordingStateUpdateTimestamp! < timestamp + 0.1 {
                     self.recordingStateUpdateTimestamp = timestamp
                     self.recordingState.set(.recording(duration: oggWriter.encodedDuration(), durationMediaTimestamp: timestamp))
                 }
@@ -835,6 +883,15 @@ final class ManagedAudioRecorderImpl: ManagedAudioRecorder {
         let contextRef = self.contextRef
         self.queue.async {
             contextRef?.release()
+        }
+    }
+    
+    /// Whether the recording takes the voice chosen in RealGram: set before the start.
+    func setChangesVoice(_ changesVoice: Bool) {
+        self.queue.async {
+            if let context = self.contextRef?.takeUnretainedValue() {
+                context.changesVoice = changesVoice
+            }
         }
     }
     

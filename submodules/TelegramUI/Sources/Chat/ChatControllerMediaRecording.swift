@@ -119,6 +119,7 @@ import AudioWaveform
 import PeerNameColorScreen
 import ChatEmptyNode
 import ChatMediaInputStickerGridItem
+import RealGramCore
 
 extension ChatControllerImpl {
     func requestAudioRecorder(beginWithTone: Bool, existingDraft: ChatInterfaceMediaDraftState.Audio? = nil) {
@@ -127,12 +128,17 @@ extension ChatControllerImpl {
                 self.recorderFeedback = HapticFeedback()
                 self.recorderFeedback?.prepareImpact(.light)
             }
+            if existingDraft == nil {
+                RealGramEffects.shared.recordingBegins()
+            }
             
             var resumeData: AudioRecorderResumeData?
             if let existingDraft, let path = self.context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(existingDraft.resource.id)), let compressedData = try? Data(contentsOf: URL(fileURLWithPath: path), options: [.mappedIfSafe]), let recorderResumeData = existingDraft.resumeData {
                 resumeData = AudioRecorderResumeData(compressedData: compressedData, resumeData: recorderResumeData)
             }
             
+            // Where voice messages are not accepted, a recording is only written out as text.
+            let changesVoice = self.presentationInterfaceState.voiceMessagesAvailable
             self.audioRecorder.set(
                 self.context.sharedContext.mediaManager.audioRecorder(
                     resumeData: resumeData,
@@ -142,6 +148,10 @@ extension ChatControllerImpl {
                     beganWithTone: { _ in
                     }
                 )
+                |> map { audioRecorder -> ManagedAudioRecorder? in
+                    (audioRecorder as? ManagedAudioRecorderImpl)?.setChangesVoice(changesVoice)
+                    return audioRecorder
+                }
             )
         }
     }
@@ -149,6 +159,7 @@ extension ChatControllerImpl {
     func requestVideoRecorder() {
         if self.videoRecorderValue == nil {
             if let currentInputPanelFrame = self.chatDisplayNode.currentInputPanelFrame() {
+                RealGramEffects.shared.recordingBegins()
                 if self.recorderFeedback == nil {
                     self.recorderFeedback = HapticFeedback()
                     self.recorderFeedback?.prepareImpact(.light)

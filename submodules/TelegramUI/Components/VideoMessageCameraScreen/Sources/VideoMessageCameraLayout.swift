@@ -153,3 +153,88 @@ func videoMessageCameraPreviewClaimsTouch(point: CGPoint, bounds: CGRect, overIn
 func videoMessageCameraInterfaceOrientation(windowScene: UIInterfaceOrientation?, layout: UIInterfaceOrientation?) -> UIInterfaceOrientation {
     return windowScene ?? layout ?? .portrait
 }
+
+/// How far in from their side the round buttons above the input panel sit.
+func videoMessageCameraControlsSideInset(safeInsets: UIEdgeInsets, inputHeight: CGFloat) -> CGFloat {
+    return safeInsets.bottom <= 32.0 && inputHeight == 0.0 ? 26.0 : 8.0
+}
+
+/// Where the masks and the voices of a round video stand (RealGram).
+struct VideoMessageCameraEffectsLayout: Equatable {
+    struct Masks: Equatable {
+        var frame: CGRect
+        /// Of the lens in the middle.
+        var side: CGFloat
+        var showsTitle: Bool
+    }
+
+    struct Voices: Equatable {
+        var frame: CGRect
+        /// All of them in a row, or the chosen one in a round button.
+        var isRow: Bool
+        var isCentered: Bool
+    }
+
+    var masks: Masks?
+    var voices: Voices?
+}
+
+/// The masks go under the circle and the voices under them, above the flip and flash buttons. Without the height for
+/// both, the voices move down beside those buttons, and without the height for the masks alone (a keyboard, a small
+/// screen) both do, smaller. `controlsMaxX` is where the flip and flash buttons end. On the right, the view-once button
+/// and the recording's lock reach 158pt up from the container's bottom.
+func videoMessageCameraEffectsLayout(containerSize: CGSize, previewFrame: CGRect, safeInsets: UIEdgeInsets, controlsMaxX: CGFloat, offersMasks: Bool, offersVoices: Bool) -> VideoMessageCameraEffectsLayout {
+    let edge: CGFloat = 12.0
+    let trailingControls: CGFloat = 70.0
+    let trailingControlsTop = containerSize.height - 158.0
+    let buttonSide: CGFloat = 40.0
+    let buttonsTop = containerSize.height - 8.0 - buttonSide
+    let titleHeight: CGFloat = 28.0
+    let spacing: CGFloat = 10.0
+    let voicesHeight: CGFloat = 40.0
+    
+    // Centred under the circle, as wide as the nearer side allows.
+    func centeredFrame(y: CGFloat, height: CGFloat, clearsTrailingControls: Bool) -> CGRect {
+        let minX = safeInsets.left + edge
+        let maxX = containerSize.width - safeInsets.right - (clearsTrailingControls ? trailingControls : edge)
+        let halfWidth = floor(max(0.0, min(190.0, previewFrame.midX - minX, maxX - previewFrame.midX)))
+        return CGRect(x: previewFrame.midX - halfWidth, y: y, width: halfWidth * 2.0, height: height)
+    }
+    
+    var layout = VideoMessageCameraEffectsLayout()
+    let top = previewFrame.maxY + 14.0
+    let height = buttonsTop - spacing - top
+    
+    if offersMasks && height >= 52.0 + titleHeight {
+        let showsVoicesBelow = offersVoices && height >= 60.0 + titleHeight + spacing + voicesHeight
+        let voicesPart = showsVoicesBelow ? spacing + voicesHeight : 0.0
+        let side = min(64.0, height - titleHeight - voicesPart)
+        let y = floor(top + min(24.0, (height - titleHeight - voicesPart - side) * 0.4))
+        // The masks at the row's ends are smaller than the lens.
+        let rowEndMaxY = y + side * 0.9
+        layout.masks = VideoMessageCameraEffectsLayout.Masks(frame: centeredFrame(y: y, height: side + titleHeight, clearsTrailingControls: rowEndMaxY > trailingControlsTop), side: side, showsTitle: true)
+        if showsVoicesBelow {
+            layout.voices = VideoMessageCameraEffectsLayout.Voices(frame: centeredFrame(y: y + side + titleHeight + spacing, height: voicesHeight, clearsTrailingControls: true), isRow: true, isCentered: true)
+            return layout
+        }
+    } else if offersVoices && !offersMasks && height >= voicesHeight {
+        let y = floor(top + min(24.0, (height - voicesHeight) * 0.4))
+        layout.voices = VideoMessageCameraEffectsLayout.Voices(frame: centeredFrame(y: y, height: voicesHeight, clearsTrailingControls: y + voicesHeight > trailingControlsTop), isRow: true, isCentered: true)
+        return layout
+    }
+    
+    // What is left stands beside the flip and flash buttons.
+    var x = controlsMaxX + 11.0
+    let maxX = containerSize.width - safeInsets.right - trailingControls
+    if offersVoices {
+        let sharesRow = offersMasks && layout.masks == nil
+        let isRow = !sharesRow && maxX - x >= 156.0
+        let width = isRow ? maxX - x : buttonSide
+        layout.voices = VideoMessageCameraEffectsLayout.Voices(frame: CGRect(x: x, y: buttonsTop, width: width, height: buttonSide), isRow: isRow, isCentered: false)
+        x += width + 11.0
+    }
+    if offersMasks && layout.masks == nil && maxX - x >= 60.0 {
+        layout.masks = VideoMessageCameraEffectsLayout.Masks(frame: CGRect(x: x, y: buttonsTop - 2.0, width: maxX - x, height: 44.0), side: 44.0, showsTitle: false)
+    }
+    return layout
+}

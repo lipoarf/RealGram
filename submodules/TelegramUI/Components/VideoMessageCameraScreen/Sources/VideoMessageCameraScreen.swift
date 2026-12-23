@@ -32,6 +32,9 @@ import ChatSendMessageActionUI
 import ChatControllerInteraction
 import LottieComponent
 import GlassBackgroundComponent
+import RealGramCore
+import RealGramEffectsUI
+import RealGramMasks
 
 private func storeUneditedVideoMessage(
     path: String,
@@ -650,10 +653,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             let state = context.state
             let availableSize = context.component.containerSize
             
-            var sideInset: CGFloat = 8.0
-            if component.safeInsets.bottom <= 32.0 && environment.inputHeight == 0.0 {
-                sideInset += 18.0
-            }
+            let sideInset = videoMessageCameraControlsSideInset(safeInsets: component.safeInsets, inputHeight: environment.inputHeight)
             
             state.cameraState = component.cameraState
             
@@ -1024,6 +1024,13 @@ public class VideoMessageCameraScreen: ViewController {
         private var progressView: RecordingProgressView
         private let loadingView: LoadingEffectView
         
+        /// The mask and the voice of this message (RealGram), nil on a camera that cannot change its picture.
+        private var effects: RoundVideoEffects?
+        private var maskedPreviewView: MaskedPreviewView?
+        private var maskCarousel: RealGramMaskCarousel?
+        private var voiceStrip: RealGramVoiceStrip?
+        private var isCameraReady = false
+        
         private var resultPreviewView: ResultPreviewView?
         
         private var cameraStateDisposable: Disposable?
@@ -1160,6 +1167,9 @@ public class VideoMessageCameraScreen: ViewController {
             if isDualCameraEnabled {
                 self.previewContainerContentView.addSubview(self.additionalPreviewView)
             }
+            if mode != nil {
+                self.setupEffects()
+            }
             self.previewContainerContentView.addSubview(self.progressView)
             self.previewContainerContentView.addSubview(self.previewBlurView)
             self.previewContainerContentView.addSubview(self.loadingView)
@@ -1181,6 +1191,8 @@ public class VideoMessageCameraScreen: ViewController {
                 }
                 self.loadingView.alpha = 0.0
                 self.additionalPreviewView.removePlaceholder(delay: 0.0)
+                self.isCameraReady = true
+                self.requestUpdateLayout(transition: .immediate)
             })
                         
             self.idleTimerExtensionDisposable.set(self.context.sharedContext.applicationBindings.pushIdleTimerExtension())
@@ -1190,6 +1202,121 @@ public class VideoMessageCameraScreen: ViewController {
             self.cameraStateDisposable?.dispose()
             self.idleTimerExtensionDisposable.dispose()
             self.backgroundView.removeFromSuperview()
+        }
+        
+        /// Before the camera starts, so that a mask kept from the last time is on from the first picture.
+        private func setupEffects() {
+            let values = RealGramEffects.shared.values
+            guard values.offersMasks || values.offersVoices else {
+                return
+            }
+            let maskedPreviewView = MaskedPreviewView(frame: CGRect())
+            self.maskedPreviewView = maskedPreviewView
+            self.previewContainerContentView.addSubview(maskedPreviewView)
+            
+            let effects = RoundVideoEffects()
+            self.effects = effects
+            effects.activePosition = self.cameraState.position
+            effects.voice = values.activeVoice
+            effects.mask = values.activeMask
+            effects.onPreviewFrame = { [weak self] frame in
+                // Pictures with the mask still come for a moment after it was taken off.
+                guard let self, let effects = self.effects, effects.mask != .none else {
+                    return
+                }
+                self.maskedPreviewView?.show(frame)
+            }
+        }
+        
+        private func updateEffects(layout: ContainerViewLayout, containerSize: CGSize, previewFrame: CGRect, chatPaneMinX: CGFloat?, transition: ComponentTransition) {
+            guard let effects = self.effects, self.isCameraReady, self.camera != nil, self.previewState == nil, !self.transitioningToPreview else {
+                if let maskCarousel = self.maskCarousel {
+                    self.maskCarousel = nil
+                    maskCarousel.animateOut(completion: { [weak maskCarousel] in
+                        maskCarousel?.removeFromSuperview()
+                    })
+                }
+                if let voiceStrip = self.voiceStrip {
+                    self.voiceStrip = nil
+                    voiceStrip.animateOut(completion: { [weak voiceStrip] in
+                        voiceStrip?.removeFromSuperview()
+                    })
+                }
+                return
+            }
+            
+            // The flip and flash buttons, as the component places them.
+            var showsFlash = !layout.metrics.isTablet
+            if case .iPhoneDuo = layout.deviceMetrics {
+                showsFlash = true
+            }
+            let sideInset = videoMessageCameraControlsSideInset(safeInsets: layout.safeInsets, inputHeight: layout.inputHeight ?? 0.0)
+            let controlsWidth = sideInset + 40.0 + (showsFlash ? 11.0 + 40.0 : 0.0)
+            let leadingInset = videoMessageCameraLeadingControlInset(deviceMetrics: layout.deviceMetrics, isRegularWidth: layout.metrics.isTablet, chatPaneMinX: chatPaneMinX, minY: containerSize.height - 48.0, maxY: containerSize.height - 8.0, containerWidth: containerSize.width, containerHeight: layout.size.height, safeInsets: layout.safeInsets, reservedCorners: layout.reservedCorners, previewFrame: previewFrame, controlsWidth: controlsWidth)
+            
+            let values = RealGramEffects.shared.values
+            let effectsLayout = videoMessageCameraEffectsLayout(containerSize: containerSize, previewFrame: previewFrame, safeInsets: layout.safeInsets, controlsMaxX: leadingInset + controlsWidth, offersMasks: values.offersMasks, offersVoices: values.offersVoices)
+            let theme = self.presentationData.theme
+            let appearance = RealGramEffectsAppearance(isDark: theme.overallDarkAppearance, foreground: theme.chat.inputPanel.panelControlColor)
+            
+            if let masks = effectsLayout.masks {
+                let maskCarousel: RealGramMaskCarousel
+                var masksTransition = transition
+                let isNew = self.maskCarousel == nil
+                if let current = self.maskCarousel {
+                    maskCarousel = current
+                } else {
+                    masksTransition = .immediate
+                    maskCarousel = RealGramMaskCarousel(mask: effects.mask, icon: { RealGramMaskResources.icon($0) })
+                    maskCarousel.onSelect = { [weak self] mask in
+                        self?.selectMask(mask)
+                    }
+                    self.maskCarousel = maskCarousel
+                    self.containerView.addSubview(maskCarousel)
+                }
+                masksTransition.setFrame(view: maskCarousel, frame: masks.frame)
+                maskCarousel.update(size: masks.frame.size, side: masks.side, showsTitle: masks.showsTitle, appearance: appearance)
+                if isNew {
+                    maskCarousel.animateIn()
+                }
+            } else if let maskCarousel = self.maskCarousel {
+                self.maskCarousel = nil
+                maskCarousel.removeFromSuperview()
+            }
+            
+            if let voices = effectsLayout.voices {
+                let voiceStrip: RealGramVoiceStrip
+                var voicesTransition = transition
+                let isNew = self.voiceStrip == nil
+                if let current = self.voiceStrip {
+                    voiceStrip = current
+                } else {
+                    voicesTransition = .immediate
+                    voiceStrip = RealGramVoiceStrip(voice: effects.voice)
+                    voiceStrip.onSelect = { [weak self] voice in
+                        self?.effects?.voice = voice
+                        RealGramEffects.shared.update { $0.voice = voice }
+                    }
+                    self.voiceStrip = voiceStrip
+                    self.containerView.addSubview(voiceStrip)
+                }
+                voicesTransition.setFrame(view: voiceStrip, frame: voices.frame)
+                voiceStrip.update(size: voices.frame.size, style: voices.isRow ? .row : .button, alignment: voices.isCentered ? .center : .leading, appearance: appearance, transition: voicesTransition)
+                if isNew {
+                    voiceStrip.animateIn()
+                }
+            } else if let voiceStrip = self.voiceStrip {
+                self.voiceStrip = nil
+                voiceStrip.removeFromSuperview()
+            }
+        }
+        
+        private func selectMask(_ mask: RealGramFaceMask) {
+            self.effects?.mask = mask
+            if mask == .none {
+                self.maskedPreviewView?.hide(animated: true)
+            }
+            RealGramEffects.shared.update { $0.mask = mask }
         }
         
         func withReadyCamera(isFirstTime: Bool = false, _ f: @escaping () -> Void) {
@@ -1257,6 +1384,7 @@ public class VideoMessageCameraScreen: ViewController {
                     return
                 }
                 self.cameraState = self.cameraState.updatedPosition(position).updatedFlashMode(flashMode)
+                self.effects?.activePosition = position
                 
                 if !self.cameraState.isDualCameraEnabled {
                     self.animatePositionChange()
@@ -1264,6 +1392,14 @@ public class VideoMessageCameraScreen: ViewController {
                 
                 self.requestUpdateLayout(transition: .easeInOut(duration: 0.2))
             })
+            
+            if let effects = self.effects {
+                if let camera = camera as? CameraRoundVideoEffectSupport {
+                    camera.setRoundVideoEffect(effects)
+                } else {
+                    self.effects = nil
+                }
+            }
             
             camera.focus(at: CGPoint(x: 0.5, y: 0.5), autoFocus: true)
             camera.startCapture()
@@ -1338,10 +1474,16 @@ public class VideoMessageCameraScreen: ViewController {
             
             self.componentHost.view?.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false)
             self.previewContainerView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.25, removeOnCompletion: false)
+            self.maskCarousel?.animateOut(completion: {})
+            self.voiceStrip?.animateOut(completion: {})
         }
         
         private func animatePositionChange() {
-            if let snapshotView = self.mainPreviewView.snapshotView(afterScreenUpdates: false) {
+            var previewView: UIView = self.mainPreviewView
+            if let maskedPreviewView = self.maskedPreviewView, maskedPreviewView.isShown {
+                previewView = maskedPreviewView
+            }
+            if let snapshotView = previewView.snapshotView(afterScreenUpdates: false) {
                 self.previewContainerContentView.insertSubview(snapshotView, belowSubview: self.progressView)
                 self.previewSnapshotView = snapshotView
                 
@@ -1778,6 +1920,8 @@ public class VideoMessageCameraScreen: ViewController {
                 self.mainPreviewView.frame = self.cameraState.position == .front ? additionalPreviewInnerFrame : previewInnerFrame
             }
             
+            self.maskedPreviewView?.frame = previewBounds
+            
             self.progressView.frame = previewBounds
             self.progressView.value = CGFloat(self.cameraState.duration / 60.0)
             
@@ -1836,6 +1980,8 @@ public class VideoMessageCameraScreen: ViewController {
                 let componentFrame = CGRect(origin: .zero, size: componentSize)
                 transition.setFrame(view: componentView, frame: componentFrame)
             }
+            
+            self.updateEffects(layout: layout, containerSize: backgroundFrame.size, previewFrame: previewFrame, chatPaneMinX: chatPaneMinX, transition: transition)
             
             if let previewState = self.previewState {
                 if previewState.composition !== self.resultPreviewView?.composition {

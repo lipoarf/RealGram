@@ -39,7 +39,7 @@ gl.uniformMatrix3fv(U('uR'),true,rot);const s=v.scale||0.42;gl.uniform2f(U('uSca
 gl.uniform1f(U('uJaw'),v.jaw||0);gl.uniform1f(U('uTime'),v.time||1);gl.uniform1f(U('uLevel'),v.level===undefined?0.7:v.level);gl.uniform1f(U('uOpen'),v.open===undefined?1:v.open);gl.uniform1f(U('uAlpha'),1);
 const draw=n=>{gl.bindVertexArray(M[n].vao);gl.drawElements(gl.TRIANGLES,M[n].ni,gl.UNSIGNED_INT,0)};
 if(!v.hide){draw('head');gl.clear(gl.DEPTH_BUFFER_BIT)}
-// What the head hides: drawn into the depth alone, a little smaller than the head.
-gl.uniform4fv(U('uHead'),[0,0,v.half?-0.05:-0.22,v.half?0.985:0.90]);gl.colorMask(false,false,false,false);draw('head');gl.colorMask(true,true,true,true);gl.uniform4fv(U('uHead'),[0,0,0,1]);
+// What the head hides behind a half mask: drawn into the depth alone, a little smaller than the head.
+gl.uniform4fv(U('uHead'),[0,0,-0.05,0.985]);if(v.half){gl.colorMask(false,false,false,false);draw('head');gl.colorMask(true,true,true,true)}gl.uniform4fv(U('uHead'),[0,0,0,1]);
 draw(v.mask)}
 </script>

@@ -41,6 +41,7 @@ public enum RealGramBackup {
         }
         RealGramSettings.shared.reload()
         RealGramAISettings.shared.reload()
+        RealGramEffects.shared.reload()
         return true
     }
 }

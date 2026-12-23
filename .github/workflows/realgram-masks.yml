@@ -1,5 +1,6 @@
-# RealGram — быстрая проверка масок и голосов на macOS: те же шейдеры и поиск лица, что в приложении, на лицах со старых
-# картин. Картинки — в артефакте masks.
+# RealGram — быстрая проверка масок и голосов без сборки приложения.
+# masks: те же шейдеры и поиск лица, что в приложении, на лицах со старых картин. pickers: выбор маски и голоса на
+# экранах разных размеров. Картинки — в артефактах с теми же именами.
 name: RealGram masks
 
 on:
@@ -9,6 +10,7 @@ on:
       - "realgram/masks/**"
       - "submodules/RealGram/RealGramFX/**"
       - "submodules/RealGram/RealGramMasks/**"
+      - "submodules/RealGram/RealGramEffectsUI/**"
       - ".github/workflows/realgram-masks.yml"
 
 concurrency:
@@ -16,16 +18,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  masks:
-    runs-on: macos-15
-    timeout-minutes: 15
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: masks
+            script: realgram/masks/check/run.sh
+          - name: pickers
+            script: realgram/masks/pickers/run.sh
+    name: ${{ matrix.name }}
+    runs-on: xcode-27
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: |
+          for candidate in /Applications/Xcode*.app; do
+            version="$(defaults read "$candidate/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)"
+            case "$version" in
+              27*) sudo xcode-select -s "$(cd "$candidate" && pwd -P)/Contents/Developer"; break ;;
+            esac
+          done
+          xcodebuild -version
       - name: Check
-        run: bash realgram/masks/check/run.sh "$RUNNER_TEMP/masks"
+        run: bash ${{ matrix.script }} "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: masks
-          path: ${{ runner.temp }}/masks
+          name: ${{ matrix.name }}
+          path: ${{ runner.temp }}/out
           if-no-files-found: ignore

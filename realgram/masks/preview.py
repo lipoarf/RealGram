@@ -29,6 +29,28 @@ def sheet(path, names, side=330):
     render(path, list(names) + ['head'], dict(w=side * len(poses), h=side * len(names), bg=[0.36, 0.38, 0.43, 1], views=views))
 
 
+def icons(folder, side=192, over=4):
+    """The masks' portraits for the app's carousel: drawn larger and scaled down."""
+    from PIL import Image
+    names = ['robot', 'demon', 'skull', 'neon', 'fox', 'alien', 'gas', 'boss']
+    big = side * over // 2
+    with tempfile.TemporaryDirectory() as place:
+        path = os.path.join(place, 'icons.png')
+        views = [dict(box=[(i % 4) * big, (i // 4) * big, big, big], mask=name, hide=True, half=False, yaw=16, pitch=5, cy=-0.12, scale=0.44, jaw=0.0, level=0.8, nohead=True) for i, name in enumerate(names)]
+        render(path, names + ['head'], dict(w=big * 4, h=big * 2, views=views))
+        sheet = Image.open(path).convert('RGBA')
+        for i, name in enumerate(names):
+            image = sheet.crop(((i % 4) * big, (i // 4) * big, (i % 4 + 1) * big, (i // 4 + 1) * big))
+            # The mask fills its picture, whatever its shape.
+            box = image.getbbox()
+            size = max(box[2] - box[0], box[3] - box[1]) + 4
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            image = image.crop((int(cx - size / 2), int(cy - size / 2), int(cx + size / 2), int(cy + size / 2))).resize((side, side), Image.LANCZOS)
+            image.save(os.path.join(folder, 'mask-%s@3x.png' % name), optimize=True)
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == 'icons':
+        icons(sys.argv[2])
     if sys.argv[1] == 'sheet':
         sheet(sys.argv[2], sys.argv[3:])

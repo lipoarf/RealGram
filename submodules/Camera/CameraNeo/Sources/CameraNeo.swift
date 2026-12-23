@@ -54,6 +54,10 @@ final class CameraNeo: NSObject, CameraProtocol {
 
     private var frameProcessor: RoundVideoFrameProcessor?
     private var recorder: VideoRecorder?
+    /// Changes the pictures and the sound before they are recorded. On `mediaQueue`, like the count of the pictures it has
+    /// not given back yet.
+    private var roundVideoEffect: CameraRoundVideoEffect?
+    private var roundVideoEffectPendingFrames = 0
     private let recordingActive = Atomic<Bool>(value: false)
     private let recordingStopRequested = Atomic<Bool>(value: false)
     private let recordingDuration = Atomic<Double>(value: 0.0)
@@ -1146,7 +1150,11 @@ extension CameraNeo: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudi
 
         let outputIdentity = ObjectIdentifier(output)
         if self.audioOutputIdentity.with({ $0 }) == outputIdentity {
-            self.recorder?.appendAudioSampleBuffer(sampleBuffer)
+            if let roundVideoEffect = self.roundVideoEffect {
+                self.recorder?.appendAudioSampleBuffer(roundVideoEffect.processAudio(sampleBuffer))
+            } else {
+                self.recorder?.appendAudioSampleBuffer(sampleBuffer)
+            }
             return
         }
 
@@ -1165,6 +1173,33 @@ extension CameraNeo: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudi
             return
         }
 
+        if let roundVideoEffect = self.roundVideoEffect, roundVideoEffect.changesVideo || self.roundVideoEffectPendingFrames > 0 {
+            self.roundVideoEffectPendingFrames += 1
+            roundVideoEffect.processVideo(sampleBuffer, position: position, orientation: self.recordingOrientation, completion: { [weak self] result in
+                guard let self else {
+                    return
+                }
+                self.mediaQueue.async { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    self.roundVideoEffectPendingFrames -= 1
+                    guard let result else {
+                        return
+                    }
+                    // The camera may have been switched while the picture was away.
+                    if !self.useMultiCam, !self.singleFramesEnabled || self.singleMediaPosition != position {
+                        return
+                    }
+                    self.deliverVideoSampleBuffer(result, position: position)
+                }
+            })
+            return
+        }
+        self.deliverVideoSampleBuffer(sampleBuffer, position: position)
+    }
+
+    private func deliverVideoSampleBuffer(_ sampleBuffer: CMSampleBuffer, position: Camera.Position) {
         self.recorder?.appendVideoSampleBuffer(
             sampleBuffer,
             position: position,
@@ -1181,5 +1216,12 @@ extension CameraNeo: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudi
             self.mainVideoOutput?.push(sampleBuffer, mirror: position == .front)
         }
     }
+}
 
+extension CameraNeo: CameraRoundVideoEffectSupport {
+    func setRoundVideoEffect(_ effect: CameraRoundVideoEffect?) {
+        self.mediaQueue.async { [weak self] in
+            self?.roundVideoEffect = effect
+        }
+    }
 }

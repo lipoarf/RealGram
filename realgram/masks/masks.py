@@ -198,18 +198,24 @@ def robot():
 
     def upper(p):
         d = body(p)
-        d = cut(d, visor_zone(p, 0.035), 0.05)
-        d = cut(d, mouth_zone(p, 0.035), 0.05)
-        # A crest over the forehead and two gills on each cheek.
+        d = cut(d, visor_zone(p, 0.035), 0.09)
+        d = cut(d, mouth_zone(p, 0.035), 0.09)
+        # A crest over the forehead.
         crest = body(p) - 0.055
         crest = common(crest, box(p, (0.0, 1.30, -0.2), (0.17, 0.78, 1.6), 0.16), 0.05)
         d = union(d, crest, 0.05)
-        q = mirrored(p)
-        for i in range(3):
-            y = -0.62 - 0.14 * i
-            gill = tube(np.concatenate([q[..., :2], np.zeros(q.shape[:-1] + (1,), dtype=F)], -1), [(0.80 - 0.05 * i, y, 0.0), (0.98 - 0.05 * i, y + 0.05, 0.0)], [0.030, 0.030])
-            d = cut(d, np.maximum(gill, -(body(p) + 0.05)), 0.02)
         return np.maximum(d, -1.46 - p[..., 1])
+
+    def gills(p):
+        """Three dark strips on each cheek: a part of their own, as they are finer than the shell's mesh."""
+        q = mirrored(p)
+        flat = np.concatenate([q[..., :2], np.zeros(q.shape[:-1] + (1,), dtype=F)], -1)
+        d = None
+        for i in range(3):
+            y = -0.60 - 0.135 * i
+            e = capsule(flat, (0.76 - 0.05 * i, y, 0.0), (0.98 - 0.05 * i, y + 0.05, 0.0), 0.036)
+            d = e if d is None else np.minimum(d, e)
+        return np.maximum(common(body(p) - 0.010, d, 0.016), -0.75 - p[..., 2])
 
     def chin(p):
         d = body(p) + 0.015
@@ -239,7 +245,8 @@ def robot():
 
     white = lambda p: mix(rgb(0xf3f5f8), rgb(0xc9d0da), smooth(0.2, -1.4, p[..., 1]) * 0.6)
     return [
-        Part(upper, (-1.5, -1.6, -1.45), (1.5, 2.05, 0.75), 0.033, white, 0.20),
+        Part(upper, (-1.5, -1.6, -1.45), (1.5, 2.05, 0.75), 0.028, white, 0.20),
+        Part(gills, (-1.12, -1.0, -0.8), (1.12, -0.45, 0.5), 0.013, rgb(0x0a0e16), 0.22),
         Part(chin, (-1.3, -2.1, -1.2), (1.3, -1.4, 0.6), 0.036, rgb(0x5b6472), 0.28, 0.9, jaw=1.0),
         Part(visor, (-1.4, -0.42, -1.1), (1.4, 0.48, 0.6), 0.034, rgb(0x04060b), 0.06),
         Part(ears, (-1.65, -0.5, -1.1), (1.65, 1.5, -0.15), 0.032, rgb(0x6b7585), 0.26, 1.0),
@@ -494,7 +501,7 @@ def boss():
         spikes = np.abs(((a / (2 * np.pi) * 9.0) % 1.0) - 0.5) * 2.0
         top = 0.30 + 0.62 * (1.0 - np.minimum(spikes, 1.0) ** 0.85) + 0.0 * a
         ring = np.abs(r - (1.16 + 0.10 * h)) - 0.045
-        d = np.maximum(ring, np.maximum((h - top) * 0.62, -h - 0.10)) * 0.8
+        d = common(ring, np.maximum((h - top) * 0.62, -h - 0.10), 0.05) * 0.8
         band = lambda y, w: np.sqrt((r - (1.17 + 0.10 * y)) ** 2 + (h - y) ** 2) - w
         d = np.minimum(d, band(-0.08, 0.075))
         return np.minimum(d, band(0.24, 0.045))
@@ -543,7 +550,7 @@ def boss():
 
     def frame(p):
         q = mirrored(p)
-        d = np.maximum(np.maximum(lens_zone(q, 0.062), -lens_zone(q, -0.012)), np.abs(front(q)) - 0.050) * 0.9
+        d = common(common(lens_zone(q, 0.070), -lens_zone(q, -0.012), 0.05), np.abs(front(q)) - 0.055, 0.06) * 0.9
         d = np.minimum(d, tube(p, [(-0.16, 0.10, 0.37), (0.0, 0.14, 0.40), (0.16, 0.10, 0.37)], [0.045, 0.04, 0.045]))
         return np.minimum(d, tube(q, [(1.03, 0.15, 0.20), (1.16, 0.14, 0.02), (1.22, 0.10, -0.6), (1.22, 0.02, -1.2)], [0.05, 0.05, 0.042, 0.04]))
 
@@ -560,12 +567,12 @@ def boss():
     gold = rgb(0xffb92e)
     low, high = (-1.45, 1.1, -1.5), (1.45, 2.75, 0.55)
     return [
-        Part(crown, low, high, 0.032, gold, 0.18, 1.0),
-        Part(beads, low, high, 0.032, rgb(0xfff2df), 0.08),
+        Part(crown, low, high, 0.026, gold, 0.18, 1.0),
+        Part(beads, low, high, 0.030, rgb(0xfff2df), 0.08),
         Part(gems(0), (-1.4, 1.2, -1.5), (1.4, 1.9, 0.5), 0.026, rgb(0xe00f3a), 0.04, glow=0.22),
         Part(gems(1), (-1.4, 1.2, -1.5), (1.4, 1.9, 0.5), 0.026, rgb(0x1466ff), 0.04, glow=0.22),
         Part(lenses, (-1.15, -0.45, -0.05), (1.15, 0.4, 0.5), 0.022, lambda p: mix(rgb(0x07070c), rgb(0x2a1a4a), smooth(-0.2, 0.3, p[..., 1])), 0.03, 0.35),
-        Part(frame, (-1.35, -0.5, -1.45), (1.35, 0.45, 0.55), 0.023, gold, 0.16, 1.0),
+        Part(frame, (-1.35, -0.5, -1.45), (1.35, 0.45, 0.55), 0.017, gold, 0.16, 1.0),
     ]
 
 

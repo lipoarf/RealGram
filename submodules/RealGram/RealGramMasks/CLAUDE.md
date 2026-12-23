@@ -36,7 +36,7 @@ Hooks outside: `Camera/CameraRoundVideoEffect.swift` and `CameraNeo.captureOutpu
 
 ## Checking without the app
 
-`.github/workflows/realgram-masks.yml` (every push to these folders, or by hand) runs on a Mac, two jobs:
+`.github/workflows/realgram-masks.yml` (every push to these folders, or by hand) runs on a Mac, both at once:
 
 - `realgram/masks/check/run.sh`: RealGramCore's tests, the pose tracker's test, and every mask put on faces from old
   paintings by the app's own finder, renderer and shaders. Look at the pictures in the artifact `masks`.

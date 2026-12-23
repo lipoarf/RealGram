@@ -19,17 +19,9 @@ concurrency:
 
 jobs:
   check:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: masks
-            script: realgram/masks/check/run.sh
-          - name: pickers
-            script: realgram/masks/pickers/run.sh
-    name: ${{ matrix.name }}
+    # Одна машина на обе проверки: вторую GitHub иногда не даёт вовсе.
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27
@@ -42,10 +34,25 @@ jobs:
           done
           xcodebuild -version
       - name: Check
-        run: bash ${{ matrix.script }} "$RUNNER_TEMP/out"
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          bash realgram/masks/check/run.sh "$RUNNER_TEMP/masks" > "$RUNNER_TEMP/logs/masks.txt" 2>&1 & masks=$!
+          bash realgram/masks/pickers/run.sh "$RUNNER_TEMP/pickers" > "$RUNNER_TEMP/logs/pickers.txt" 2>&1 & pickers=$!
+          failed=0
+          wait $masks || failed=1
+          echo "== masks"; cat "$RUNNER_TEMP/logs/masks.txt"
+          wait $pickers || failed=1
+          echo "== pickers"; cat "$RUNNER_TEMP/logs/pickers.txt"
+          exit $failed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.name }}
-          path: ${{ runner.temp }}/out
+          name: masks
+          path: ${{ runner.temp }}/masks
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pickers
+          path: ${{ runner.temp }}/pickers
           if-no-files-found: ignore

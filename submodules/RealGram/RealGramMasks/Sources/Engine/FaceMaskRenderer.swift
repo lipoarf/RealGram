@@ -207,17 +207,20 @@ final class FaceMaskRenderer {
         encoder.setFrontFacing(.counterClockwise)
         encoder.setCullMode(.back)
         let head = shape.isOpen ? self.mesh("head") : nil
+        // Faces are wider and narrower than the head the masks are made for: one that covers the whole face is worn a
+        // little larger, or a strip of cheek shows beside it.
+        let room: Float = shape.isOpen ? 1.0 : 1.06
         for face in faces {
             let pose = face.pose
             let r = pose.rotation
             let x = (pose.centerX - originX) / side * 2.0 - 1.0
             let y = 1.0 - (pose.centerY - originY) / side * 2.0
-            let scale = pose.scale * 2.0 / side
+            let scale = pose.scale * room * 2.0 / side
             var uniforms = MaskUniforms(
                 row0: SIMD4(r.0, r.1, r.2, x),
                 row1: SIMD4(r.3, r.4, r.5, y),
                 row2: SIMD4(r.6, r.7, r.8, 0.0),
-                size: SIMD4(scale, scale, pose.perspective, pose.jaw),
+                size: SIMD4(scale, scale, pose.perspective * room, pose.jaw),
                 state: SIMD4(max(level, pose.mouth * 0.8), pose.leftEye, pose.rightEye, Float(time.truncatingRemainder(dividingBy: 1000.0))),
                 light: SIMD4(self.light, min(1.0, face.visibility)),
                 head: SIMD4(0.0, 0.0, 0.0, 1.0)

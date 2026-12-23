@@ -5,6 +5,11 @@ name: RealGram masks
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Образ macOS (xcode-27 или macos-26, если машин с Xcode 27 нет)"
+        type: string
+        default: xcode-27
   push:
     paths:
       - "realgram/masks/**"
@@ -14,13 +19,13 @@ on:
       - ".github/workflows/realgram-masks.yml"
 
 concurrency:
-  group: realgram-masks-${{ github.ref }}
+  group: realgram-masks-${{ github.ref }}-${{ inputs.runner || 'xcode-27' }}
   cancel-in-progress: true
 
 jobs:
   check:
     # Одна машина на обе проверки: вторую GitHub иногда не даёт вовсе.
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

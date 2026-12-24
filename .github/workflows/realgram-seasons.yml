@@ -1,0 +1,50 @@
+# RealGram — быстрая проверка без сборки приложения: тесты RealGramCore и живые темы (лепестки, снег, листья, ветки) на
+# выдуманном экране в симуляторе. Картинки — в артефакте seasons.
+name: RealGram seasons
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "realgram/seasons/**"
+      - "realgram/check-core.sh"
+      - "submodules/RealGram/RealGramSeasons/**"
+      - "submodules/RealGram/RealGramCore/**"
+      - ".github/workflows/realgram-seasons.yml"
+
+concurrency:
+  group: realgram-seasons-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27
+        run: |
+          for candidate in /Applications/Xcode*.app; do
+            version="$(defaults read "$candidate/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)"
+            case "$version" in
+              27*) sudo xcode-select -s "$(cd "$candidate" && pwd -P)/Contents/Developer"; break ;;
+            esac
+          done
+          xcodebuild -version
+      - name: Check
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          bash realgram/seasons/check/run.sh "$RUNNER_TEMP/seasons" > "$RUNNER_TEMP/logs/seasons.txt" 2>&1 & seasons=$!
+          bash realgram/check-core.sh > "$RUNNER_TEMP/logs/core.txt" 2>&1 & core=$!
+          failed=0
+          wait $seasons || failed=1
+          echo "== seasons"; cat "$RUNNER_TEMP/logs/seasons.txt"
+          wait $core || failed=1
+          echo "== core"; cat "$RUNNER_TEMP/logs/core.txt"
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seasons
+          path: ${{ runner.temp }}/seasons
+          if-no-files-found: ignore

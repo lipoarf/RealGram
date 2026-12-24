@@ -10,16 +10,20 @@ import RealGramCore
 import RealGramUI
 
 /// RealGram's items at the end of a profile's More menu: the AI assistant about this chat, the AI's auto-reply (private
-/// chats), the person's card, the AI they may call, live translation, the chat's kept deleted messages and its ID.
-func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id) -> [ProfileMenuEntry] {
+/// chats and groups), the person's card, the AI they may call, live translation, the chat's kept deleted messages and its ID.
+func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id, peer: EnginePeer?) -> [ProfileMenuEntry] {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = RealGramStrings.s(presentationData)
     var entries: [ProfileMenuEntry] = [.separator]
     entries.append(.item(ProfileMenuItem(kind: .realGram(title: RealGramStrings.t(presentationData, "ИИ-ассистент", "AI Assistant"), icon: "Bots"), action: .realGram("assistant"))))
-    if peerId.namespace == Namespaces.Peer.CloudUser && peerId != context.account.peerId {
+    let isPerson = peerId.namespace == Namespaces.Peer.CloudUser && peerId != context.account.peerId
+    let isGroup = peer.map { RealGramAIGroupReply.isGroup($0) } ?? false
+    if isPerson || isGroup {
         let isOn = RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64())
         let title = isOn ? RealGramStrings.t(presentationData, "ИИ-автоответ включён", "AI Auto-Reply Is On") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply")
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: title, icon: "Reply"), action: .realGram("autoReply"))))
+    }
+    if isPerson {
         let guestIsOn = RealGramGuestAI.shared.isEnabled(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64())
         let guestTitle = guestIsOn ? RealGramStrings.t(presentationData, "Остановить ИИ для собеседника", "Stop AI for Them") : RealGramStrings.t(presentationData, "ИИ для собеседника", "AI for Them")
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: guestTitle, icon: "Bots"), action: .realGram("guestAI"))))

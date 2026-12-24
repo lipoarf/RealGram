@@ -29,7 +29,7 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
             (realGramText(context, "Открыть чат", "Open the Chat"), false, {
                 realGramOpenChat(context: context, from: weakController, peer: peer)
             }),
-            (realGramText(context, "Настроение и группа", "Mood and Group"), false, {
+            (peer.id.namespace == Namespaces.Peer.CloudUser ? realGramText(context, "Настроение и группа", "Mood and Group") : realGramText(context, "Когда и как писать", "When and How to Write"), false, {
                 weakController?.push(realGramAutoReplyChatController(context: context, peerId: peer.id))
             }),
             (realGramText(context, "Что ИИ знает об этом чате", "What the AI Knows About This Chat"), false, {
@@ -50,6 +50,19 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
                     settings.setAutoReply(accountPeerId: accountPeerId, peerId: peer.id.toInt64(), enabled: true)
                 }
                 picker?.dismiss()
+            }
+            weakController?.push(picker)
+        } else if id == "addGroupChat" {
+            let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.onlyWriteable, .onlyGroups, .excludeDisabled], hasContactSelector: false, hasGlobalSearch: false, title: realGramText(context, "В какой группе", "In Which Group")))
+            picker.peerSelected = { [weak picker] peer, _ in
+                picker?.dismiss()
+                if RealGramAIGroupReply.isGroup(peer) {
+                    settings.setAutoReply(accountPeerId: accountPeerId, peerId: peer.id.toInt64(), enabled: true)
+                    // Which of the group's switches to turn on is the next question.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: {
+                        weakController?.push(realGramAutoReplyChatController(context: context, peerId: peer.id))
+                    })
+                }
             }
             weakController?.push(picker)
         } else if id == "groups" {
@@ -119,17 +132,33 @@ public func realGramAIAutoReplyController(context: AccountContext) -> ViewContro
             if let last = journal.first(where: { $0.peerId == peerId }) {
                 detail = realGramJournalText(context, last)
             }
+            if peer.id.namespace != Namespaces.Peer.CloudUser {
+                let reply = settings.groupReply(accountPeerId: accountPeerId, peerId: peerId)
+                let mode: String
+                switch (reply.answersMentions, reply.joinsConversation) {
+                case (true, true):
+                    mode = realGramText(context, "Упоминания и беседа", "Mentions and talk")
+                case (true, false):
+                    mode = realGramText(context, "Только упоминания", "Mentions only")
+                case (false, true):
+                    mode = realGramText(context, "Беседа", "Talk")
+                case (false, false):
+                    mode = realGramText(context, "Молчит", "Silent")
+                }
+                detail = mode + " · " + detail
+            }
             let mood = RealGramManners.shared.effectiveMood(accountPeerId: accountPeerId, peerId: peerId)
             if mood != .usual {
                 detail = realGramMoodTitle(context, mood) + " · " + detail
             }
             chatRows.append(RealGramListRow("chat.\(peerId)", .peer(peer, detail: realGramOneLine(detail), label: RealGramManners.shared.group(accountPeerId: accountPeerId, peerId: peerId)?.name ?? "")))
         }
-        chatRows.append(RealGramListRow("add", .action(realGramText(context, "Добавить чат", "Add a Chat"), isDestructive: false)))
+        chatRows.append(RealGramListRow("add", .action(realGramText(context, "Добавить личный чат", "Add a Private Chat"), isDestructive: false)))
+        chatRows.append(RealGramListRow("addGroupChat", .action(realGramText(context, "Добавить группу", "Add a Group Chat"), isDestructive: false)))
         if !chats.isEmpty {
             chatRows.append(RealGramListRow("offAll", .action(realGramText(context, "Выключить во всех чатах", "Turn Off in All Chats"), isDestructive: true)))
         }
-        chatRows.append(RealGramListRow("chatsFooter", .footer(realGramText(context, "Нажмите на чат, чтобы выбрать настроение и группу, открыть его, посмотреть память ИИ или выключить автоответ.", "Tap a chat to choose its mood and group, open it, see the AI's memory of it or turn auto-reply off."))))
+        chatRows.append(RealGramListRow("chatsFooter", .footer(realGramText(context, "Нажмите на чат, чтобы настроить ответы, открыть его, посмотреть память ИИ или выключить автоответ.", "Tap a chat to set up its replies, open it, see the AI's memory of it or turn auto-reply off."))))
         result.append(chatRows)
         result.append([
             RealGramListRow("groups", .disclosure(realGramText(context, "Группы людей", "Groups of People"), label: "\(RealGramManners.shared.groups(accountPeerId: accountPeerId).count)", icon: RealGramIcons.guestSettingsIcon)),

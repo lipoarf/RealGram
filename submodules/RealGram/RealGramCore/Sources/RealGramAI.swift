@@ -63,6 +63,44 @@ public struct RealGramAIConfig: Equatable {
     }
 }
 
+/// When the auto-reply writes in a group it is on for. With both off it stays silent there.
+public struct RealGramGroupReply: Codable, Equatable {
+    /// How often it may join a conversation nobody called the user to.
+    public enum Pace: String, Codable, CaseIterable {
+        case rare
+        case usual
+        case often
+
+        /// The least time between two looks at the conversation, in seconds: each look is a request to the model.
+        public var interval: Double {
+            switch self {
+            case .rare:
+                return 10.0 * 60.0
+            case .usual:
+                return 3.0 * 60.0
+            case .often:
+                return 60.0
+            }
+        }
+    }
+
+    /// Someone mentions the user or replies to them.
+    public var answersMentions: Bool
+    /// It joins the common conversation by itself, where it has something to say.
+    public var joinsConversation: Bool
+    public var pace: Pace
+
+    public init(answersMentions: Bool = true, joinsConversation: Bool = false, pace: Pace = .usual) {
+        self.answersMentions = answersMentions
+        self.joinsConversation = joinsConversation
+        self.pace = pace
+    }
+
+    public var isSilent: Bool {
+        return !self.answersMentions && !self.joinsConversation
+    }
+}
+
 /// The AI's settings and the chats it answers by itself, in the app group's defaults.
 public final class RealGramAISettings: @unchecked Sendable {
     private enum Key {
@@ -77,6 +115,7 @@ public final class RealGramAISettings: @unchecked Sendable {
         static let autoReplySignature = "realgram.ai.autoReplySignature"
         static let autoReplyChats = "realgram.ai.autoReplyChats"
         static let autoReplyPaused = "realgram.ai.autoReplyPaused"
+        static let groupReplies = "realgram.ai.groupReplies"
     }
 
     public static let shared = RealGramAISettings(defaults: RealGramSettings.sharedDefaults())
@@ -86,6 +125,7 @@ public final class RealGramAISettings: @unchecked Sendable {
     private var current: RealGramAIConfig
     private var autoReplyChats: Set<String>
     private var autoReplyPaused: Bool
+    private var groupReplies: [String: RealGramGroupReply]
     private var observers: [Int: (RealGramAIConfig) -> Void] = [:]
     private var nextObserverId = 0
 
@@ -94,6 +134,14 @@ public final class RealGramAISettings: @unchecked Sendable {
         self.current = RealGramAISettings.load(defaults)
         self.autoReplyChats = Set((defaults.array(forKey: Key.autoReplyChats) as? [String]) ?? [])
         self.autoReplyPaused = defaults.bool(forKey: Key.autoReplyPaused)
+        self.groupReplies = RealGramAISettings.loadGroupReplies(defaults)
+    }
+
+    private static func loadGroupReplies(_ defaults: UserDefaults) -> [String: RealGramGroupReply] {
+        guard let data = defaults.data(forKey: Key.groupReplies) else {
+            return [:]
+        }
+        return (try? JSONDecoder().decode([String: RealGramGroupReply].self, from: data)) ?? [:]
     }
 
     /// Reads the stored values again, after a backup has replaced them.
@@ -102,6 +150,7 @@ public final class RealGramAISettings: @unchecked Sendable {
         self.current = RealGramAISettings.load(self.defaults)
         self.autoReplyChats = Set((self.defaults.array(forKey: Key.autoReplyChats) as? [String]) ?? [])
         self.autoReplyPaused = self.defaults.bool(forKey: Key.autoReplyPaused)
+        self.groupReplies = RealGramAISettings.loadGroupReplies(self.defaults)
         let observers = Array(self.observers.values)
         let current = self.current
         self.lock.unlock()
@@ -223,6 +272,30 @@ public final class RealGramAISettings: @unchecked Sendable {
                 return nil
             }
             return Int64(item.dropFirst(prefix.count))
+        }
+    }
+
+    /// When the auto-reply writes in a group: on mentions only, until the user chooses.
+    public func groupReply(accountPeerId: Int64, peerId: Int64) -> RealGramGroupReply {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.groupReplies[self.autoReplyKey(accountPeerId: accountPeerId, peerId: peerId)] ?? RealGramGroupReply()
+    }
+
+    public func updateGroupReply(accountPeerId: Int64, peerId: Int64, _ f: (inout RealGramGroupReply) -> Void) {
+        self.lock.lock()
+        let key = self.autoReplyKey(accountPeerId: accountPeerId, peerId: peerId)
+        var updated = self.groupReplies[key] ?? RealGramGroupReply()
+        f(&updated)
+        self.groupReplies[key] = updated
+        if let data = try? JSONEncoder().encode(self.groupReplies) {
+            self.defaults.set(data, forKey: Key.groupReplies)
+        }
+        let observers = Array(self.observers.values)
+        let current = self.current
+        self.lock.unlock()
+        for observer in observers {
+            observer(current)
         }
     }
 

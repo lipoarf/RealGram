@@ -58,8 +58,21 @@ private func realGramGroupTemplates(_ context: AccountContext) -> [(name: String
     ]
 }
 
-/// How the auto-reply writes in one chat: on or off, its mood, and the group the person is in.
+private func realGramPaceTitle(_ context: AccountContext, _ pace: RealGramGroupReply.Pace) -> String {
+    switch pace {
+    case .rare:
+        return realGramText(context, "Редко, не чаще раза в 10 минут", "Rarely, at Most Every 10 Minutes")
+    case .usual:
+        return realGramText(context, "Обычно, не чаще раза в 3 минуты", "Usual, at Most Every 3 Minutes")
+    case .often:
+        return realGramText(context, "Часто, не чаще раза в минуту", "Often, at Most Every Minute")
+    }
+}
+
+/// How the auto-reply writes in one chat: on or off, its mood, and the group the person is in; in a group chat, when it
+/// writes at all.
 public func realGramAutoReplyChatController(context: AccountContext, peerId: EnginePeer.Id) -> ViewController {
+    let isGroupChat = peerId.namespace != Namespaces.Peer.CloudUser
     let accountPeerId = context.account.peerId.toInt64()
     let chatId = peerId.toInt64()
     let manners = RealGramManners.shared
@@ -86,14 +99,26 @@ public func realGramAutoReplyChatController(context: AccountContext, peerId: Eng
             manners.setGroup(accountPeerId: accountPeerId, peerId: chatId, groupId: groupId)
         } else if id == "groups" {
             weakController?.push(realGramGroupsController(context: context))
+        } else if id.hasPrefix("pace."), let pace = RealGramGroupReply.Pace(rawValue: String(id.dropFirst(5))) {
+            settings.updateGroupReply(accountPeerId: accountPeerId, peerId: chatId) { $0.pace = pace }
         }
-    }, toggle: { _, value in
-        settings.setAutoReply(accountPeerId: accountPeerId, peerId: chatId, enabled: value)
+    }, toggle: { id, value in
+        if id == "mentions" {
+            settings.updateGroupReply(accountPeerId: accountPeerId, peerId: chatId) { $0.answersMentions = value }
+        } else if id == "conversation" {
+            settings.updateGroupReply(accountPeerId: accountPeerId, peerId: chatId) { $0.joinsConversation = value }
+        } else {
+            settings.setAutoReply(accountPeerId: accountPeerId, peerId: chatId, enabled: value)
+        }
     })
 
     let sections = combineLatest(queue: .mainQueue(), realGramAISettingsSignal(), realGramChanges(RealGramManners.didChangeNotification))
     |> map { config, _ -> [[RealGramListRow]] in
+        let isOn = settings.isAutoReplyEnabled(accountPeerId: accountPeerId, peerId: chatId)
         var footer = realGramText(context, "ИИ сам отвечает этому человеку вместо вас. Настроение и группу можно выбрать заранее.", "The AI answers this person for you. The mood and the group can be chosen beforehand.")
+        if isGroupChat {
+            footer = realGramText(context, "ИИ сам пишет в этой группе вместо вас. Когда именно, выберите ниже. Сообщения останутся для вас непрочитанными.", "The AI writes in this group for you. Choose below when. The messages stay unread for you.")
+        }
         if !config.isReady {
             footer += "\n\n" + realGramText(context, "ИИ не настроен: добавьте ключ в настройках ИИ.", "The AI is not set up: add a key in AI Settings.")
         }
@@ -101,9 +126,38 @@ public func realGramAutoReplyChatController(context: AccountContext, peerId: Eng
             footer += "\n\n" + realGramText(context, "Сейчас нажат общий «Стоп»: Настройки ▸ RealGram ▸ Автоответы.", "Everything is stopped now: Settings ▸ RealGram ▸ Auto-Replies.")
         }
         var result: [[RealGramListRow]] = [[
-            RealGramListRow("on", .toggle(realGramText(context, "ИИ-автоответ", "AI Auto-Reply"), settings.isAutoReplyEnabled(accountPeerId: accountPeerId, peerId: chatId))),
+            RealGramListRow("on", .toggle(realGramText(context, "ИИ-автоответ", "AI Auto-Reply"), isOn)),
             RealGramListRow("onFooter", .footer(footer))
         ]]
+        if isGroupChat && isOn {
+            let reply = settings.groupReply(accountPeerId: accountPeerId, peerId: chatId)
+            var whenFooter: String
+            switch (reply.answersMentions, reply.joinsConversation) {
+            case (true, true):
+                whenFooter = realGramText(context, "ИИ ответит, когда вас упомянут или ответят на ваше сообщение, и сам вступит в разговор, если есть что сказать.", "The AI answers when somebody mentions you or replies to you, and joins the talk by itself when it has something to say.")
+            case (true, false):
+                whenFooter = realGramText(context, "ИИ ответит, только когда вас упомянут через @ или ответят на ваше сообщение.", "The AI answers only when somebody mentions you with @ or replies to your message.")
+            case (false, true):
+                whenFooter = realGramText(context, "ИИ читает беседу в паузах и пишет, если есть что сказать. На упоминания отдельно не отвечает.", "The AI reads the talk when it pauses and writes when it has something to say. Mentions get no answer of their own.")
+            case (false, false):
+                whenFooter = realGramText(context, "Оба выключены: ИИ в этой группе молчит.", "Both are off: the AI is silent in this group.")
+            }
+            if reply.joinsConversation {
+                whenFooter += "\n\n" + realGramText(context, "Чем чаще ИИ заглядывает в беседу, тем больше расход токенов.", "The oftener the AI looks at the talk, the more tokens it uses.")
+            }
+            var whenRows = [
+                RealGramListRow("whenHeader", .header(realGramText(context, "КОГДА ПИСАТЬ", "WHEN TO WRITE"))),
+                RealGramListRow("mentions", .toggle(realGramText(context, "Когда меня упомянули", "When I Am Mentioned"), reply.answersMentions)),
+                RealGramListRow("conversation", .toggle(realGramText(context, "Поддерживать беседу", "Join the Conversation"), reply.joinsConversation))
+            ]
+            if reply.joinsConversation {
+                for pace in RealGramGroupReply.Pace.allCases {
+                    whenRows.append(RealGramListRow("pace.\(pace.rawValue)", .check(realGramPaceTitle(context, pace), reply.pace == pace)))
+                }
+            }
+            whenRows.append(RealGramListRow("whenFooter", .footer(whenFooter)))
+            result.append(whenRows)
+        }
 
         let own = manners.mood(accountPeerId: accountPeerId, peerId: chatId)
         let group = manners.group(accountPeerId: accountPeerId, peerId: chatId)
@@ -122,6 +176,9 @@ public func realGramAutoReplyChatController(context: AccountContext, peerId: Eng
         }
         moodRows.append(RealGramListRow("moodFooter", .footer(realGramMoodHint(context, own?.mood ?? inherited))))
         result.append(moodRows)
+        if isGroupChat {
+            return result
+        }
 
         var groupRows = [RealGramListRow("groupHeader", .header(realGramText(context, "ГРУППА", "GROUP")))]
         groupRows.append(RealGramListRow("group.none", .check(realGramText(context, "Без группы", "No Group"), group == nil)))
@@ -134,7 +191,7 @@ public func realGramAutoReplyChatController(context: AccountContext, peerId: Eng
         result.append(groupRows)
         return result
     }
-    let controller = realGramListController(context: context, title: ("Автоответ", "Auto-Reply"), hero: ("arrowshape.turn.up.left.fill", RealGramIcons.aiColors, ("Как ИИ общается с этим человеком.", "How the AI talks to this person.")), arguments: arguments, sections: sections)
+    let controller = realGramListController(context: context, title: ("Автоответ", "Auto-Reply"), hero: ("arrowshape.turn.up.left.fill", RealGramIcons.aiColors, (isGroupChat ? "Когда и как ИИ пишет в этой группе." : "Как ИИ общается с этим человеком.", isGroupChat ? "When and how the AI writes in this group." : "How the AI talks to this person.")), arguments: arguments, sections: sections)
     weakController = controller
     return controller
 }

@@ -436,6 +436,61 @@ final class RealGramMemoryTests: XCTestCase {
         XCTAssertTrue(effects.values.offersVoices)
     }
 
+    func testGroupReplyDefaultsAndPersists() {
+        let defaults = freshDefaults()
+        let settings = RealGramAISettings(defaults: defaults)
+        XCTAssertEqual(settings.groupReply(accountPeerId: 1, peerId: 5), RealGramGroupReply(answersMentions: true, joinsConversation: false, pace: .usual))
+        settings.updateGroupReply(accountPeerId: 1, peerId: 5) {
+            $0.answersMentions = false
+            $0.joinsConversation = true
+            $0.pace = .often
+        }
+        XCTAssertFalse(settings.groupReply(accountPeerId: 1, peerId: 5).isSilent)
+        XCTAssertTrue(settings.groupReply(accountPeerId: 1, peerId: 6).answersMentions)
+        settings.updateGroupReply(accountPeerId: 1, peerId: 5) { $0.joinsConversation = false }
+        XCTAssertTrue(settings.groupReply(accountPeerId: 1, peerId: 5).isSilent)
+        XCTAssertEqual(RealGramAISettings(defaults: defaults).groupReply(accountPeerId: 1, peerId: 5).pace, .often)
+    }
+
+    private func digestLine(_ index: Int, _ text: String, isOwn: Bool = false) -> RealGramChatDigest.Line {
+        return RealGramChatDigest.Line(timestamp: Int32(1000 + index), isOwn: isOwn, text: text)
+    }
+
+    func testDigestOfAShortChatKeepsItsOrder() {
+        let lines = [
+            self.digestLine(3, "завтра поедем смотреть квартиру"),
+            self.digestLine(1, "ок"),
+            self.digestLine(2, "я работаю врачом в детской больнице"),
+            self.digestLine(4, "я работаю врачом в детской больнице"),
+            self.digestLine(5, "пароль от почты qwerty123 запомни")
+        ]
+        let selected = RealGramChatDigest.select(lines, maxCharacters: 1000)
+        XCTAssertEqual(selected.map { $0.text }, ["я работаю врачом в детской больнице", "завтра поедем смотреть квартиру"])
+    }
+
+    func testDigestOfALongChatIsShortAndTelling() {
+        let talk = ["ну да вот так как то", "а потом что было то", "ладно давай тогда так", "и что он на это сказал"]
+        var lines = (0 ..< 20_000).map { self.digestLine($0, talk[$0 % talk.count] + " " + String(repeating: "а", count: $0 % 7) + "х \($0 % 900)") }
+        let facts = [600: "у меня аллергия на орехи, запомни", 9000: "моя сестра живёт в Казани", 19_500: "мой день рождения 14 марта"]
+        for (index, text) in facts {
+            lines[index] = self.digestLine(index, text)
+        }
+        let start = Date()
+        let selected = RealGramChatDigest.select(lines, maxCharacters: 14_000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 20.0)
+        XCTAssertLessThanOrEqual(selected.reduce(0) { $0 + $1.text.count + 22 }, 14_000)
+        XCTAssertGreaterThan(selected.count, 100)
+        for text in facts.values {
+            XCTAssertTrue(selected.contains(where: { $0.text == text }), text)
+        }
+        XCTAssertEqual(selected.map { $0.timestamp }, selected.map { $0.timestamp }.sorted())
+        // Every twelfth of the chat has its share.
+        for period in 0 ..< 12 {
+            let range = Int32(1000 + period * 20_000 / 12) ..< Int32(1000 + (period + 1) * 20_000 / 12)
+            XCTAssertTrue(selected.contains(where: { range.contains($0.timestamp) }))
+        }
+    }
+
     func testReleasesAreInOrder() throws {
         let releases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(realGramReleasesJSON.utf8)) as? [[String: Any]])
         let numbers = releases.compactMap { $0["number"] as? Int }

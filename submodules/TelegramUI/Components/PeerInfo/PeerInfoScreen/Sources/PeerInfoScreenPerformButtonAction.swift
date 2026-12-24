@@ -492,7 +492,7 @@ extension PeerInfoScreenNode {
                     }
                     self.controller?.push(realGramAssistantController(context: self.context, focusPeerId: self.peerId))
                 })))
-                if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser && strongSelf.peerId != strongSelf.context.account.peerId {
+                if (strongSelf.peerId.namespace == Namespaces.Peer.CloudUser && strongSelf.peerId != strongSelf.context.account.peerId) || RealGramAIGroupReply.isGroup(chatPeer) {
                     let realGramAutoReplyOn = RealGramAISettings.shared.isAutoReplyEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64(), peerId: strongSelf.peerId.toInt64())
                     items.append(.action(ContextMenuActionItem(text: realGramAutoReplyOn ? RealGramStrings.t(presentationData, "ИИ-автоответ включён", "AI Auto-Reply Is On") : RealGramStrings.t(presentationData, "ИИ-автоответ", "AI Auto-Reply"), icon: { theme in
                         generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.contextMenu.primaryColor)
@@ -503,6 +503,8 @@ extension PeerInfoScreenNode {
                         }
                         self.controller?.push(realGramAutoReplyChatController(context: self.context, peerId: self.peerId))
                     })))
+                }
+                if strongSelf.peerId.namespace == Namespaces.Peer.CloudUser && strongSelf.peerId != strongSelf.context.account.peerId {
                     let realGramGuestOn = RealGramGuestAI.shared.isEnabled(accountPeerId: strongSelf.context.account.peerId.toInt64(), peerId: strongSelf.peerId.toInt64())
                     items.append(.action(ContextMenuActionItem(text: realGramGuestOn ? RealGramStrings.t(presentationData, "Остановить ИИ для собеседника", "Stop AI for Them") : RealGramStrings.t(presentationData, "ИИ для собеседника", "AI for Them"), icon: { theme in
                         generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Bots"), color: theme.contextMenu.primaryColor)

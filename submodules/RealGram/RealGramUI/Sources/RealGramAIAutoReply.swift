@@ -140,7 +140,7 @@ func realGramParseReplyParts(_ raw: String) -> [RealGramAIReplyPart] {
 }
 
 /// The AI's automatic replies in the private chats the user turned them on for (Profile ▸ More ▸ AI Auto-Reply, or the
-/// assistant), written to pass for the user in a live conversation:
+/// assistant; groups are `RealGramAIGroupReply`'s), written to pass for the user in a live conversation:
 /// - it waits while the other person is still typing, and starts thinking a second after their last message;
 /// - it listens to their voice and round video messages first (`RealGramAIVoice`);
 /// - it reads everything they wrote since the last answer and answers it in one go, in one or several messages,
@@ -247,6 +247,11 @@ public final class RealGramAIAutoReply {
         }
     }
 
+    /// The same for what the auto-reply did in a group.
+    func reportGroup(context: AccountContext, peerId: EnginePeer.Id, chat: String?, kind: RealGramAIAutoReplyJournal.Kind?, _ russian: String, _ english: String) {
+        self.report(context: context, key: Key(accountPeerId: context.account.peerId, peerId: peerId), chat: chat, kind: kind, russian, english)
+    }
+
     /// Watches the newest message of every chat the account's auto-reply is on for, so a muted chat, whose messages
     /// never reach the notification stream, is answered too. Call it once per account context; a later context of the
     /// same account replaces the earlier one.
@@ -271,6 +276,7 @@ public final class RealGramAIAutoReply {
         }
         let accountPeerId = context.account.peerId
         let peerIds = RealGramAISettings.shared.isAutoReplyPaused ? Set<EnginePeer.Id>() : Set(RealGramAISettings.shared.autoReplyPeerIds(accountPeerId: accountPeerId.toInt64()).map { EnginePeer.Id($0) })
+        RealGramAIGroupReply.shared.settingsChanged(context: context)
         if peerIds == watch.peerIds {
             return
         }
@@ -298,6 +304,7 @@ public final class RealGramAIAutoReply {
         if RealGramAISettings.shared.isAutoReplyPaused {
             return
         }
+        RealGramAIGroupReply.shared.handle(context: context, messages: messages)
         let accountPeerId = context.account.peerId
         let now = Int32(Date().timeIntervalSince1970)
         var keys = Set<Key>()

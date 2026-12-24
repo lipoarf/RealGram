@@ -3924,7 +3924,7 @@ final class ProfileScreenComponent: Component {
             var entries = entries
             // RealGram: the AI, the chat's deleted messages and its ID at the end of More.
             if case .more = kind, let component = self.component {
-                entries.append(contentsOf: profileRealGramMenuEntries(context: component.context, peerId: component.peerId))
+                entries.append(contentsOf: profileRealGramMenuEntries(context: component.context, peerId: component.peerId, peer: component.data?.peer))
             }
             self.buttonsView.setHighlighted(kind)
             controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in

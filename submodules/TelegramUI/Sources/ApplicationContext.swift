@@ -313,9 +313,11 @@ final class AuthorizedApplicationContext {
             let messages = messages.map { EngineMessage($0) }
             RealGramAIGuest.shared.handle(context: context, messages: messages)
             RealGramWatchdog.shared.handle(context: context, messages: messages)
+            RealGramAIGroupReply.shared.handle(context: context, messages: messages)
         }))
         RealGramChannelAutopilot.shared.watch(context: context)
         RealGramStorage.start(context: context)
+        RealGramSeasonOverlay.shared.start(context: context)
         RealGramUpdateManager.shared.start(context: context, present: { [weak self] controller in
             self?.rootController.pushViewController(controller)
         })

@@ -9,6 +9,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import RealGramIcons
+import RealGramSeasons
 
 /// One of RealGram's own themes: an accent colour, outgoing message colours and an animated four-colour gradient
 /// behind chats, in a light and a dark variant. A light variant is Telegram's Day theme recoloured, a dark one Night
@@ -25,7 +26,10 @@ struct RealGramTheme {
     let englishName: String
     let light: Variant
     let dark: Variant
+    /// What falls over the app and grows along its edges under this theme.
+    var season: RealGramSeason? = nil
 
+    /// New ones go at the end: a theme's place here is part of how it is stored (`accentIndex`).
     static let all: [RealGramTheme] = [
         RealGramTheme(id: "realgram", russianName: "RealGram", englishName: "RealGram",
             light: Variant(accent: 0xff7b5cff, bubbles: [0xffe6dcff, 0xffd5c6ff], wallpaper: [0xc9b8ff, 0xead9ff, 0xb4c6ff, 0xf3d6f5]),
@@ -44,14 +48,60 @@ struct RealGramTheme {
             dark: Variant(accent: 0xffff8a65, bubbles: [0xff8a3324, 0xff7a2850], wallpaper: [0x2e0f12, 0x3a1426, 0x2b1a0a, 0x1f0b1e])),
         RealGramTheme(id: "sakura", russianName: "Сакура", englishName: "Sakura",
             light: Variant(accent: 0xffe0508f, bubbles: [0xffffe1ee, 0xfff6ddff], wallpaper: [0xffc7dd, 0xf0d0ff, 0xffdde6, 0xe6c9f5]),
-            dark: Variant(accent: 0xffff7eb6, bubbles: [0xff7a2350, 0xff5c2a78], wallpaper: [0x2a0c1c, 0x24102f, 0x300f22, 0x1a0b26])),
+            dark: Variant(accent: 0xffff7eb6, bubbles: [0xff7a2350, 0xff5c2a78], wallpaper: [0x2a0c1c, 0x24102f, 0x300f22, 0x1a0b26]), season: .sakura),
         RealGramTheme(id: "forest", russianName: "Лес", englishName: "Forest",
             light: Variant(accent: 0xff2e9b4f, bubbles: [0xffe2f5d6, 0xffd4efc7], wallpaper: [0xc5e6b0, 0xa9d9a0, 0xe0eec0, 0xb7dcb4]),
             dark: Variant(accent: 0xff5fd37f, bubbles: [0xff2a5e33, 0xff1f4d3a], wallpaper: [0x0b1d10, 0x132a16, 0x0d2018, 0x172612])),
         RealGramTheme(id: "graphite", russianName: "Графит", englishName: "Graphite",
             light: Variant(accent: 0xff4f5d6e, bubbles: [0xffe4e8ee], wallpaper: [0xd9dee5, 0xc9cfd8, 0xe3e6ea, 0xcdd3db]),
-            dark: Variant(accent: 0xffa0aec0, bubbles: [0xff3a4250, 0xff2f3642], wallpaper: [0x14171c, 0x1c2027, 0x101317, 0x181b21]))
+            dark: Variant(accent: 0xffa0aec0, bubbles: [0xff3a4250, 0xff2f3642], wallpaper: [0x14171c, 0x1c2027, 0x101317, 0x181b21])),
+        RealGramTheme(id: "winter", russianName: "Зима", englishName: "Winter",
+            light: Variant(accent: 0xff2f7fd6, bubbles: [0xffdcecff, 0xffe9f4ff], wallpaper: [0xc4ddf7, 0xe6f1fb, 0xb3d3f2, 0xd9e6fa]),
+            dark: Variant(accent: 0xff7cc0ff, bubbles: [0xff1f4d86, 0xff2b5f96], wallpaper: [0x0a1a30, 0x10203a, 0x0c2440, 0x0a1526]), season: .winter),
+        RealGramTheme(id: "autumn", russianName: "Осень", englishName: "Autumn",
+            light: Variant(accent: 0xffd9641e, bubbles: [0xffffe6cc, 0xffffd9c2], wallpaper: [0xf8d6a6, 0xf1b98a, 0xfbe3b5, 0xe9a98a]),
+            dark: Variant(accent: 0xffffa04d, bubbles: [0xff7a3a16, 0xff6b2b22], wallpaper: [0x241207, 0x2e170c, 0x2a1a06, 0x1d0d0a]), season: .autumn),
+        RealGramTheme(id: "lavender", russianName: "Лаванда", englishName: "Lavender",
+            light: Variant(accent: 0xff8a63d2, bubbles: [0xffece3ff, 0xfff6e6ff], wallpaper: [0xd7c8f7, 0xecdcfb, 0xc9c3f5, 0xf2e0f5]),
+            dark: Variant(accent: 0xffb79cff, bubbles: [0xff4d3a86, 0xff5f3d80], wallpaper: [0x17112b, 0x201537, 0x141331, 0x23122c])),
+        RealGramTheme(id: "mint", russianName: "Мята", englishName: "Mint",
+            light: Variant(accent: 0xff12a594, bubbles: [0xffd5f7ef, 0xffe3fbe3], wallpaper: [0xb4ead9, 0xd6f5df, 0xa5e3dd, 0xe6f8e0]),
+            dark: Variant(accent: 0xff5eead4, bubbles: [0xff14564f, 0xff1b5f4a], wallpaper: [0x07211e, 0x0b2a22, 0x061d20, 0x0f2a1c])),
+        RealGramTheme(id: "space", russianName: "Космос", englishName: "Space",
+            light: Variant(accent: 0xff4b5bd6, bubbles: [0xffdfe3ff, 0xffeadfff], wallpaper: [0xc2c9f7, 0xddd0f7, 0xb3c4f2, 0xe6dcf8]),
+            dark: Variant(accent: 0xff8fa2ff, bubbles: [0xff2a2f7a, 0xff4a2a80], wallpaper: [0x05060f, 0x0d0b24, 0x070d20, 0x140a22])),
+        RealGramTheme(id: "coffee", russianName: "Кофе", englishName: "Coffee",
+            light: Variant(accent: 0xff8a5a3b, bubbles: [0xfff3e5d8, 0xffecd9c6], wallpaper: [0xe3cdb5, 0xd3b69a, 0xf0e0cb, 0xdcc3a5]),
+            dark: Variant(accent: 0xffd9a679, bubbles: [0xff5a3c2a, 0xff4b3324], wallpaper: [0x19110c, 0x241811, 0x1e140d, 0x130d09])),
+        RealGramTheme(id: "ruby", russianName: "Рубин", englishName: "Ruby",
+            light: Variant(accent: 0xffc81e3c, bubbles: [0xffffdfe3, 0xffffe6da], wallpaper: [0xf7bcc4, 0xf9cfc0, 0xf2aebd, 0xfbdcd6]),
+            dark: Variant(accent: 0xffff6b81, bubbles: [0xff7a1c30, 0xff6a1a3c], wallpaper: [0x26070d, 0x300a18, 0x210808, 0x1a0714])),
+        RealGramTheme(id: "gold", russianName: "Золото", englishName: "Gold",
+            light: Variant(accent: 0xffb7860b, bubbles: [0xfffff3cf, 0xffffe9bd], wallpaper: [0xf7e3a6, 0xf3d28c, 0xfbeec4, 0xecca8e]),
+            dark: Variant(accent: 0xfff5c542, bubbles: [0xff5f4a10, 0xff6b4412], wallpaper: [0x1c1505, 0x261b07, 0x16120a, 0x20160a])),
+        RealGramTheme(id: "peach", russianName: "Персик", englishName: "Peach",
+            light: Variant(accent: 0xffef6f5e, bubbles: [0xffffe5dc, 0xffffeacb], wallpaper: [0xffd2bf, 0xffc2b3, 0xffe4c4, 0xfbc7c0]),
+            dark: Variant(accent: 0xffff9e86, bubbles: [0xff7d3d30, 0xff74442a], wallpaper: [0x28120d, 0x2f1611, 0x231509, 0x1f0e10]))
     ]
+
+    /// Indices of their own, apart from Telegram's colours (10…) and presets (101…), so each keeps its wallpaper.
+    private static let firstAccentIndex = 900
+
+    static func accentIndex(_ themeIndex: Int, isDark: Bool) -> Int32 {
+        return Int32(RealGramTheme.firstAccentIndex + themeIndex * 2 + (isDark ? 1 : 0))
+    }
+
+    /// The theme the app really shows, if it is one of these.
+    static func shown(settings: PresentationThemeSettings, isDark: Bool) -> RealGramTheme? {
+        let reference = isDark ? realGramDarkThemeReference : realGramLightThemeReference
+        if settings.currentModeTheme != reference && settings.currentModeAutomaticThemeSwitchSetting.theme != reference {
+            return nil
+        }
+        guard let accent = settings.themeSpecificAccentColors[reference.index] else {
+            return nil
+        }
+        return RealGramTheme.all.indices.first(where: { RealGramTheme.accentIndex($0, isDark: isDark) == accent.index }).map { RealGramTheme.all[$0] }
+    }
 
     func name(_ presentationData: PresentationData) -> String {
         return RealGramStrings.t(presentationData, self.russianName, self.englishName)
@@ -110,9 +160,8 @@ func realGramApplyTheme(context: AccountContext, theme: RealGramTheme, mode: Rea
     }
     RealGramThemeChoice.themeId = theme.id
     RealGramThemeChoice.mode = mode
-    // Indices of their own, apart from Telegram's colours (10…) and presets (101…), so each keeps its wallpaper.
-    let lightAccent = realGramAccentColor(theme.light, index: Int32(900 + themeIndex * 2))
-    let darkAccent = realGramAccentColor(theme.dark, index: Int32(901 + themeIndex * 2))
+    let lightAccent = realGramAccentColor(theme.light, index: RealGramTheme.accentIndex(themeIndex, isDark: false))
+    let darkAccent = realGramAccentColor(theme.dark, index: RealGramTheme.accentIndex(themeIndex, isDark: true))
     let _ = updatePresentationThemeSettingsInteractively(accountManager: context.sharedContext.accountManager, { current in
         var updated = current
         updated.themeSpecificAccentColors[realGramLightThemeReference.index] = lightAccent
@@ -162,16 +211,21 @@ private func realGramResetTheme(context: AccountContext) {
 private final class RealGramThemesArguments {
     let selectTheme: (RealGramTheme) -> Void
     let selectMode: (RealGramThemeMode) -> Void
+    let setFalling: (Bool) -> Void
+    let setBranches: (Bool) -> Void
     let reset: () -> Void
 
-    init(selectTheme: @escaping (RealGramTheme) -> Void, selectMode: @escaping (RealGramThemeMode) -> Void, reset: @escaping () -> Void) {
+    init(selectTheme: @escaping (RealGramTheme) -> Void, selectMode: @escaping (RealGramThemeMode) -> Void, setFalling: @escaping (Bool) -> Void, setBranches: @escaping (Bool) -> Void, reset: @escaping () -> Void) {
         self.selectTheme = selectTheme
         self.selectMode = selectMode
+        self.setFalling = setFalling
+        self.setBranches = setBranches
         self.reset = reset
     }
 }
 
 private enum RealGramThemesSection: Int32 {
+    case seasons
     case themes
     case mode
     case reset
@@ -179,6 +233,10 @@ private enum RealGramThemesSection: Int32 {
 
 private enum RealGramThemesEntry: ItemListNodeEntry {
     case hero(RealGramHero)
+    case seasonsHeader(String)
+    case falling(String, Bool)
+    case branches(String, Bool)
+    case seasonsFooter(String)
     case themesHeader(String)
     case theme(Int32, String, String, Bool)
     case themesFooter(String)
@@ -189,7 +247,11 @@ private enum RealGramThemesEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .hero, .themesHeader, .theme, .themesFooter:
+        case .hero, .seasonsHeader, .falling, .branches, .seasonsFooter:
+            return RealGramThemesSection.seasons.rawValue
+        case let .theme(index, _, _, _):
+            return (RealGramTheme.all[Int(index)].season == nil ? RealGramThemesSection.themes : RealGramThemesSection.seasons).rawValue
+        case .themesHeader, .themesFooter:
             return RealGramThemesSection.themes.rawValue
         case .modeHeader, .mode:
             return RealGramThemesSection.mode.rawValue
@@ -202,10 +264,18 @@ private enum RealGramThemesEntry: ItemListNodeEntry {
         switch self {
         case .hero:
             return -1
-        case .themesHeader:
+        case .seasonsHeader:
             return 0
         case let .theme(index, _, _, _):
-            return 1 + index
+            return (RealGramTheme.all[Int(index)].season == nil ? 51 : 1) + index
+        case .falling:
+            return 47
+        case .branches:
+            return 48
+        case .seasonsFooter:
+            return 49
+        case .themesHeader:
+            return 50
         case .themesFooter:
             return 99
         case .modeHeader:
@@ -228,10 +298,18 @@ private enum RealGramThemesEntry: ItemListNodeEntry {
         switch self {
         case let .hero(hero):
             return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
-        case let .themesHeader(text), let .modeHeader(text):
+        case let .seasonsHeader(text), let .themesHeader(text), let .modeHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .themesFooter(text), let .resetFooter(text):
+        case let .seasonsFooter(text), let .themesFooter(text), let .resetFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .falling(title, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.setFalling(value)
+            })
+        case let .branches(title, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.setBranches(value)
+            })
         case let .theme(index, _, title, checked):
             let theme = RealGramTheme.all[Int(index)]
             return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, icon: theme.swatch, title: title, style: .right, checked: checked, zeroSeparatorInsets: false, sectionId: self.section, action: {
@@ -255,8 +333,15 @@ private func realGramThemesEntries(presentationData: PresentationData, themeId: 
     }
     var entries: [RealGramThemesEntry] = []
     entries.append(.hero(RealGramHero(picture: .icon("paintpalette.fill", RealGramIcons.violet), title: t("Темы RealGram", "RealGram Themes"), text: t("Цвета всего приложения и анимированный фон чатов.", "Colours of the whole app and animated chat backgrounds."))))
+    entries.append(.seasonsHeader(t("ЖИВЫЕ ТЕМЫ", "LIVE THEMES")))
+    for (index, theme) in RealGramTheme.all.enumerated() where theme.season != nil {
+        entries.append(.theme(Int32(index), theme.id, theme.name(presentationData), theme.id == themeId))
+    }
+    entries.append(.falling(t("Лепестки, снег и листья", "Petals, Snow and Leaves"), RealGramSeasonSettings.isFalling))
+    entries.append(.branches(t("Ветки по краям", "Branches Along the Edges"), RealGramSeasonSettings.hasBranches))
+    entries.append(.seasonsFooter(t("Лепестки сакуры, снег или осенние листья летят поверх всего приложения, по краям ветки. Нажатиям они не мешают. В режиме энергосбережения и с «Уменьшением движения» ничего не падает.", "Cherry petals, snow or autumn leaves fall over the whole app, with branches along its edges. They never get in the way of a tap. Nothing falls in Low Power Mode or with Reduce Motion.")))
     entries.append(.themesHeader(t("ФИРМЕННЫЕ ТЕМЫ", "REALGRAM THEMES")))
-    for (index, theme) in RealGramTheme.all.enumerated() {
+    for (index, theme) in RealGramTheme.all.enumerated() where theme.season == nil {
         entries.append(.theme(Int32(index), theme.id, theme.name(presentationData), theme.id == themeId))
     }
     entries.append(.themesFooter(t("Тема меняет всё приложение: цвет кнопок и значков, ваши сообщения и анимированный градиентный фон чатов. У каждой есть светлый и тёмный вариант.", "A theme changes the whole app: buttons and icons, your messages and the animated gradient behind chats. Each has a light and a dark variant.")))
@@ -294,6 +379,12 @@ public func realGramThemesController(context: AccountContext) -> ViewController 
         } else if let theme = RealGramTheme.all.first {
             realGramApplyTheme(context: context, theme: theme, mode: mode)
         }
+        choice.set(RealGramThemesState.current)
+    }, setFalling: { value in
+        RealGramSeasonSettings.isFalling = value
+        choice.set(RealGramThemesState.current)
+    }, setBranches: { value in
+        RealGramSeasonSettings.hasBranches = value
         choice.set(RealGramThemesState.current)
     }, reset: {
         realGramResetTheme(context: context)

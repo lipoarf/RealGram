@@ -699,9 +699,11 @@ public final class RealGramAIAgent {
         RealGramAITool(name: "day_digest", description: "The new messages of the user's chats in the last hours, chat by chat, in one call, and who is waiting for the user's answer.", properties: [
             (name: "hours", type: "integer", description: "How many hours back (default 24, at most 72).")
         ], required: []),
-        RealGramAITool(name: "set_auto_reply", description: "Turn the AI's automatic replies on or off for a private chat: while on, RealGram answers new messages there by itself.", properties: [
-            (name: "chat_id", type: "string", description: "The private chat."),
-            (name: "enabled", type: "boolean", description: "On or off.")
+        RealGramAITool(name: "set_auto_reply", description: "Turn the AI's automatic replies on or off for a private chat or a group: while on, RealGram answers new messages there by itself. In a group two switches say when: 'mentions' and 'conversation'; with both off it stays silent.", properties: [
+            (name: "chat_id", type: "string", description: "The private chat or the group."),
+            (name: "enabled", type: "boolean", description: "On or off."),
+            (name: "mentions", type: "boolean", description: "Groups only: answer when somebody mentions the user or replies to them. Leave out to keep it as it is."),
+            (name: "conversation", type: "boolean", description: "Groups only: join the common conversation by itself. Leave out to keep it as it is.")
         ], required: ["chat_id", "enabled"])
     ]
 
@@ -1267,9 +1269,24 @@ public final class RealGramAIAgent {
                 guard let self else {
                     return
                 }
-                guard let peer, case .user = peer else {
-                    completion("Auto-reply works in private chats only.")
+                guard let peer else {
+                    completion("No such chat.")
                     return
+                }
+                let isGroup = RealGramAIGroupReply.isGroup(peer)
+                if !isGroup {
+                    guard case .user = peer else {
+                        completion("Auto-reply works in private chats and groups only.")
+                        return
+                    }
+                }
+                if isGroup {
+                    let mentions = (arguments["mentions"] as? NSNumber)?.boolValue
+                    let conversation = (arguments["conversation"] as? NSNumber)?.boolValue
+                    RealGramAISettings.shared.updateGroupReply(accountPeerId: context.account.peerId.toInt64(), peerId: peer.id.toInt64()) { reply in
+                        reply.answersMentions = mentions ?? reply.answersMentions
+                        reply.joinsConversation = conversation ?? reply.joinsConversation
+                    }
                 }
                 RealGramAISettings.shared.setAutoReply(accountPeerId: context.account.peerId.toInt64(), peerId: peer.id.toInt64(), enabled: enabled)
                 self.say(enabled ? "Автоответ включён: «\(self.title(peer))»" : "Автоответ выключен: «\(self.title(peer))»", enabled ? "Auto-reply on: «\(self.title(peer))»" : "Auto-reply off: «\(self.title(peer))»")

@@ -491,6 +491,77 @@ final class RealGramMemoryTests: XCTestCase {
         }
     }
 
+    func testPeaceCommands() {
+        XCTAssertEqual(RealGramPeace.command("/мир"), .call)
+        XCTAssertEqual(RealGramPeace.command("/Мир!"), .call)
+        XCTAssertEqual(RealGramPeace.command("/мир запиши я тебя люблю, давай выдохнем."), .save("я тебя люблю, давай выдохнем."))
+        XCTAssertEqual(RealGramPeace.command("/peace save: I love you"), .save("I love you"))
+        XCTAssertEqual(RealGramPeace.command("/мир запиши"), .help)
+        XCTAssertEqual(RealGramPeace.command("/мир слова"), .words)
+        XCTAssertEqual(RealGramPeace.command("/мир удали 2"), .remove(2))
+        XCTAssertEqual(RealGramPeace.command("/мир труд май"), .help)
+        XCTAssertEqual(RealGramPeace.command("/мир стоп"), .stop)
+        XCTAssertEqual(RealGramPeace.command("/стоп"), .stop)
+        XCTAssertNil(RealGramPeace.command("/мирись"))
+        XCTAssertNil(RealGramPeace.command("мир"))
+        XCTAssertNil(RealGramPeace.command("ИИ-помощник · Мирный режим\n/мир"))
+        XCTAssertTrue(RealGramPeace.isNotice("ИИ-помощник · Мирный режим\nПривет"))
+        XCTAssertFalse(RealGramPeace.isNotice("ИИ-помощник\nМирный режим"))
+        XCTAssertFalse(RealGramPeace.isNotice("Мирный режим"))
+    }
+
+    func testPeaceNeedsAClearYes() {
+        XCTAssertEqual(RealGramPeace.consent("Согласна!", isReplyToInvitation: false), true)
+        XCTAssertEqual(RealGramPeace.consent("да, согласен", isReplyToInvitation: false), true)
+        XCTAssertEqual(RealGramPeace.consent("Не согласна", isReplyToInvitation: false), false)
+        XCTAssertEqual(RealGramPeace.consent("I don't agree", isReplyToInvitation: false), false)
+        XCTAssertNil(RealGramPeace.consent("согласна, пошли в кино", isReplyToInvitation: false))
+        XCTAssertNil(RealGramPeace.consent("да", isReplyToInvitation: false))
+        XCTAssertEqual(RealGramPeace.consent("да", isReplyToInvitation: true), true)
+        XCTAssertEqual(RealGramPeace.consent("Нет", isReplyToInvitation: true), false)
+        XCTAssertNil(RealGramPeace.consent("а что это?", isReplyToInvitation: true))
+    }
+
+    func testPeaceWords() {
+        let peace = RealGramPeace(defaults: freshDefaults("peace"))
+        XCTAssertTrue(peace.addWord(accountPeerId: 1, peerId: 2, isMine: true, text: " Я тебя **люблю** "))
+        XCTAssertFalse(peace.addWord(accountPeerId: 1, peerId: 2, isMine: true, text: "Я тебя люблю"))
+        XCTAssertFalse(peace.addWord(accountPeerId: 1, peerId: 2, isMine: true, text: "  "))
+        XCTAssertTrue(peace.addWord(accountPeerId: 1, peerId: 2, isMine: true, text: "Давай выдохнем"))
+        XCTAssertTrue(peace.addWord(accountPeerId: 1, peerId: 2, isMine: false, text: "Обними меня"))
+        XCTAssertEqual(peace.chat(accountPeerId: 1, peerId: 2).words.map { $0.text }, ["Я тебя люблю", "Давай выдохнем", "Обними меня"])
+        XCTAssertEqual(peace.chat(accountPeerId: 1, peerId: 3), RealGramPeace.Chat())
+        peace.update(accountPeerId: 1, peerId: 2) { $0.words[0].usedAt = 100 }
+        XCTAssertEqual(RealGramPeace.rotated(peace.chat(accountPeerId: 1, peerId: 2).words).map { $0.text }, ["Давай выдохнем", "Обними меня"])
+        for word in peace.chat(accountPeerId: 1, peerId: 2).words {
+            peace.setWord(accountPeerId: 1, peerId: 2, id: word.id, text: "")
+        }
+        XCTAssertTrue(peace.chats(accountPeerId: 1).isEmpty)
+    }
+
+    func testPeaceSignsOfAQuarrel() {
+        func looks(_ texts: [String], apart: Int32 = 20) -> Bool {
+            return RealGramPeace.looksLikeQuarrel(texts.enumerated().map { (text: $0.element, timestamp: 1000 + Int32($0.offset) * apart) })
+        }
+        XCTAssertTrue(looks(["ты опять не пришёл", "Ты никогда меня не слушаешь", "отстань от меня", "тебе всё равно"]))
+        XCTAssertTrue(looks(["You always do this", "leave me alone"]))
+        XCTAssertFalse(looks(["привет", "как день прошёл?", "нормально, устал", "пойдём гулять"]))
+        XCTAssertFalse(looks(["отстань ахахах", "ненавижу тебя))", "сама такая хахах"]))
+        XCTAssertFalse(looks(["ненавижу понедельники"]))
+        XCTAssertFalse(looks(["ты никогда не слушаешь", "отстань"], apart: 3600))
+        XCTAssertFalse(looks([]))
+        XCTAssertTrue(RealGramPeace.hasThreat("Я тебя убью"))
+        XCTAssertFalse(RealGramPeace.hasThreat("убьют время"))
+    }
+
+    func testPeaceVerdict() {
+        XCTAssertEqual(RealGramPeace.verdict("```json\n{\"state\": \"quarrel\", \"words\": [1, 3]}\n```"), .quarrel([1, 3]))
+        XCTAssertEqual(RealGramPeace.verdict("{\"state\": \"quarrel\"}"), .quarrel([]))
+        XCTAssertEqual(RealGramPeace.verdict("{\"state\": \"calm\", \"words\": []}"), .calm)
+        XCTAssertEqual(RealGramPeace.verdict("{\"state\": \"danger\"}"), .danger)
+        XCTAssertNil(RealGramPeace.verdict("не знаю"))
+    }
+
     func testReleasesAreInOrder() throws {
         let releases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(realGramReleasesJSON.utf8)) as? [[String: Any]])
         let numbers = releases.compactMap { $0["number"] as? Int }

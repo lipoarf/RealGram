@@ -305,6 +305,7 @@ final class AuthorizedApplicationContext {
         RealGramAIVoice.transcriber = realGramTranscribeVoice
         RealGramAIAutoReply.shared.watch(context: context)
         RealGramAIGuest.shared.watch(context: context)
+        RealGramAIPeace.shared.watch(context: context)
         self.realGramIncomingMessagesDisposable.set((context.account.stateManager.realGramIncomingMessages
         |> deliverOnMainQueue).startStrict(next: { [weak context] messages in
             guard let context else {
@@ -312,6 +313,7 @@ final class AuthorizedApplicationContext {
             }
             let messages = messages.map { EngineMessage($0) }
             RealGramAIGuest.shared.handle(context: context, messages: messages)
+            RealGramAIPeace.shared.handle(context: context, messages: messages)
             RealGramWatchdog.shared.handle(context: context, messages: messages)
             RealGramAIGroupReply.shared.handle(context: context, messages: messages)
         }))

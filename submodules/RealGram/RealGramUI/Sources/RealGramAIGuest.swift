@@ -115,6 +115,10 @@ public final class RealGramAIGuest {
         if let command = RealGramGuestAI.command(message.text) {
             return command
         }
+        // Its commands, and answers to its messages, are not questions.
+        if RealGramAIPeace.shared.takes(accountPeerId: accountPeerId, message: message) || RealGramAIPeace.isReplyToNotice(message) {
+            return nil
+        }
         // An answer to the AI's answer goes on with it.
         for attribute in message.attributes {
             if let attribute = attribute as? ReplyMessageAttribute, let target = message.associatedMessages[attribute.messageId].map({ EngineMessage($0) }), RealGramGuestAI.isAnswer(target.text), !target.flags.contains(.Incoming), !message.text.isEmpty {
@@ -323,9 +327,9 @@ public final class RealGramAIGuest {
     }
 }
 
-/// A message signed as the AI's, so nobody takes it for the user's words.
-private func realGramSendAsGuestAI(context: AccountContext, peerId: EnginePeer.Id, replyTo: EngineMessage.Id?, text: String) {
-    let label = realGramText(context, RealGramGuestAI.labels[0], RealGramGuestAI.labels[1])
+/// A message signed as the AI's, so nobody takes it for the user's words. `title`: which of its jobs it is about.
+func realGramSendAsGuestAI(context: AccountContext, peerId: EnginePeer.Id, replyTo: EngineMessage.Id?, text: String, title: String? = nil) {
+    let label = realGramText(context, RealGramGuestAI.labels[0], RealGramGuestAI.labels[1]) + (title.map { " · \($0)" } ?? "")
     // Telegram's limit is 4096.
     let (plain, entities) = realGramParseAIMarkdown("**\(label)**\n" + String(text.prefix(3900)))
     RealGramAIAutoReplyLog.shared.record(accountPeerId: context.account.peerId.toInt64(), peerId: peerId.toInt64(), text: plain)

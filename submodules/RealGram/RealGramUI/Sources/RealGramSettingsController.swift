@@ -40,6 +40,7 @@ private enum RealGramSettingsPage: Int32 {
     case watchdog = -84
     case translation = -83
     case recap = -82
+    case peace = -81
     case effects = -40
     case archive = 241
     case storage = 242
@@ -48,7 +49,7 @@ private enum RealGramSettingsPage: Int32 {
 
     var section: RealGramSettingsSection {
         switch self {
-        case .digest, .autoReply, .memory, .voice, .guest, .watchdog, .translation, .recap:
+        case .digest, .autoReply, .memory, .voice, .guest, .watchdog, .translation, .recap, .peace:
             return .ai
         case .effects:
             return .effects
@@ -79,6 +80,8 @@ private enum RealGramSettingsPage: Int32 {
             return RealGramIcons.translationSettingsIcon
         case .recap:
             return RealGramIcons.recapSettingsIcon
+        case .peace:
+            return RealGramIcons.peaceSettingsIcon
         case .effects:
             return RealGramIcons.effectsSettingsIcon
         case .archive:
@@ -453,6 +456,7 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     entries.append(.page(.watchdog, t("Сторож", "Watchdog"), ""))
     entries.append(.page(.translation, t("Живой перевод", "Live Translation"), ""))
     entries.append(.page(.recap, t("Итоги года", "Year in Review"), ""))
+    entries.append(.page(.peace, t("Мирный режим", "Peace Mode"), ""))
     entries.append(.aiSettings(t("Настройки ИИ", "AI Settings"), aiConfig.isReady ? t("Готов", "Ready") : t("Нужен ключ", "Key needed")))
     entries.append(.autopilot(t("Автопилот канала", "Channel Autopilot")))
     entries.append(.aiFooter(t("Ассистент читает чаты, пишет людям от вашего имени, пересказывает переписки и отвечает сам в выбранных чатах. В чате: долгое нажатие на сообщение ▸ «ИИ». В профиле: «…» ▸ «ИИ-автоответ».", "The assistant reads chats, writes to people for you, sums up conversations and answers by itself in the chats you choose. In a chat: long-press a message ▸ AI. In a profile: … ▸ AI Auto-Reply.")))
@@ -574,6 +578,8 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
             pushControllerImpl?(realGramTranslationChatsController(context: context))
         case .recap:
             pushControllerImpl?(realGramRecapController(context: context))
+        case .peace:
+            pushControllerImpl?(realGramPeaceChatsController(context: context))
         case .effects:
             pushControllerImpl?(realGramEffectsController(context: context))
         case .archive:

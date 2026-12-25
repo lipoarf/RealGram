@@ -313,7 +313,8 @@ public final class RealGramAIAutoReply {
                 continue
             }
             // A call for the AI the other person may use is answered by that one.
-            if RealGramAIGuest.shared.command(accountPeerId: accountPeerId, message: message) != nil {
+            // So is what is meant for the peace mode.
+            if RealGramAIGuest.shared.command(accountPeerId: accountPeerId, message: message) != nil || RealGramAIPeace.shared.takes(accountPeerId: accountPeerId, message: message) {
                 continue
             }
             let key = Key(accountPeerId: accountPeerId, peerId: message.id.peerId)
@@ -512,7 +513,7 @@ public final class RealGramAIAutoReply {
     private func unanswered(key: Key, state: ChatState, messages: [EngineMessage]) -> [EngineMessage] {
         var result: [EngineMessage] = []
         for message in messages.reversed() {
-            if message.realGramDeleted != nil || RealGramAIGuest.shared.command(accountPeerId: key.accountPeerId, message: message) != nil {
+            if message.realGramDeleted != nil || RealGramAIGuest.shared.command(accountPeerId: key.accountPeerId, message: message) != nil || RealGramAIPeace.shared.takes(accountPeerId: key.accountPeerId, message: message) {
                 continue
             }
             if message.flags.contains(.Incoming) {

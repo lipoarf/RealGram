@@ -525,6 +525,15 @@ extension PeerInfoScreenNode {
                         }
                         self.controller?.push(realGramPersonCardController(context: self.context, peerId: self.peerId))
                     })))
+                    items.append(.action(ContextMenuActionItem(text: RealGramStrings.t(presentationData, "Мирный режим", "Peace Mode"), icon: { theme in
+                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reactions"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, f in
+                        f(.dismissWithoutContent)
+                        guard let self else {
+                            return
+                        }
+                        self.controller?.push(realGramPeaceController(context: self.context, peerId: self.peerId))
+                    })))
                 }
                 if strongSelf.peerId.namespace != Namespaces.Peer.SecretChat {
                     if strongSelf.peerId != strongSelf.context.account.peerId {

@@ -10,7 +10,7 @@ import RealGramCore
 import RealGramUI
 
 /// RealGram's items at the end of a profile's More menu: the AI assistant about this chat, the AI's auto-reply (private
-/// chats and groups), the person's card, the AI they may call, live translation, the chat's kept deleted messages and its ID.
+/// chats and groups), the person's card, the AI they may call, the peace mode, live translation, the chat's kept deleted messages and its ID.
 func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id, peer: EnginePeer?) -> [ProfileMenuEntry] {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let strings = RealGramStrings.s(presentationData)
@@ -28,6 +28,7 @@ func profileRealGramMenuEntries(context: AccountContext, peerId: EnginePeer.Id, 
         let guestTitle = guestIsOn ? RealGramStrings.t(presentationData, "Остановить ИИ для собеседника", "Stop AI for Them") : RealGramStrings.t(presentationData, "ИИ для собеседника", "AI for Them")
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: guestTitle, icon: "Bots"), action: .realGram("guestAI"))))
         entries.append(.item(ProfileMenuItem(kind: .realGram(title: RealGramStrings.t(presentationData, "Карточка человека", "Person Card"), icon: "User"), action: .realGram("card"))))
+        entries.append(.item(ProfileMenuItem(kind: .realGram(title: RealGramStrings.t(presentationData, "Мирный режим", "Peace Mode"), icon: "Reactions"), action: .realGram("peace"))))
     }
     if peerId.namespace != Namespaces.Peer.SecretChat {
         if peerId != context.account.peerId {
@@ -64,6 +65,8 @@ final class ProfileRealGramHandler: ProfileActionHandler {
             environment.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
         case "card":
             environment.push(realGramPersonCardController(context: context, peerId: peerId))
+        case "peace":
+            environment.push(realGramPeaceController(context: context, peerId: peerId))
         case "translation":
             environment.push(realGramTranslationController(context: context, peerId: peerId))
         case "deleted":

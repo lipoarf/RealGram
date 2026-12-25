@@ -26,7 +26,7 @@ final class RealGramUpdateSheetController: RealGramSheetController {
             icon: RealGramIcons.heroIcon("R", colors: RealGramIcons.violet, side: 84.0),
             title: RealGramStrings.t(presentationData, "Вышел RealGram \(release.version)", "RealGram \(release.version) Is Out"),
             subtitle: RealGramStrings.t(presentationData, "У вас \(RealGramRelease.current.version) · \(megabytes) МБ", "You have \(RealGramRelease.current.version) · \(megabytes) MB"),
-            items: release.items
+            items: release.items.map { RealGramSheetContent.Item(icon: $0.icon, title: $0.title, text: $0.text) }
         ))
     }
 

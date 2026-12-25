@@ -235,9 +235,9 @@ final class RealGramCertificateSheetController: RealGramSheetController {
             title: t("Обновления без ESign", "Updates Without ESign"),
             subtitle: t("Выберите свой сертификат один раз", "Choose your certificate once"),
             items: [
-                RealGramRelease.Item(icon: "doc.fill", title: t("Файл .p12", "A .p12 File"), text: t("Тот же, которым RealGram подписан сейчас. Подойдёт и архив .zip от продавца.", "The one RealGram is signed with now. The seller's .zip will do too.")),
-                RealGramRelease.Item(icon: "lock.fill", title: t("Останется на этом iPhone", "Stays on This iPhone"), text: t("Хранится в связке ключей. Никуда не отправляется и не попадает в резервные копии.", "It is kept in the keychain. It is sent nowhere and is in no backup.")),
-                RealGramRelease.Item(icon: "arrow.down.circle.fill", title: t("Дальше в два касания", "Two Taps From Then On"), text: t("«Обновить», «Установить», и новая версия готова. RealGram сам её скачает и подпишет.", "Update, Install, and the new version is there. RealGram downloads and signs it by itself."))
+                RealGramSheetContent.Item(icon: "doc.fill", title: t("Файл .p12", "A .p12 File"), text: t("Тот же, которым RealGram подписан сейчас. Подойдёт и архив .zip от продавца.", "The one RealGram is signed with now. The seller's .zip will do too.")),
+                RealGramSheetContent.Item(icon: "lock.fill", title: t("Останется на этом iPhone", "Stays on This iPhone"), text: t("Хранится в связке ключей. Никуда не отправляется и не попадает в резервные копии.", "It is kept in the keychain. It is sent nowhere and is in no backup.")),
+                RealGramSheetContent.Item(icon: "arrow.down.circle.fill", title: t("Дальше в два касания", "Two Taps From Then On"), text: t("«Обновить», «Установить», и новая версия готова. RealGram сам её скачает и подпишет.", "Update, Install, and the new version is there. RealGram downloads and signs it by itself."))
             ]
         ))
     }

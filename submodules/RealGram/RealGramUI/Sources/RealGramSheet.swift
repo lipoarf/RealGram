@@ -11,10 +11,17 @@ import RealGramIcons
 
 /// What a sheet says above its buttons.
 struct RealGramSheetContent {
+    struct Item {
+        /// An SF Symbol's name.
+        var icon: String
+        var title: String
+        var text: String
+    }
+
     var icon: UIImage?
     var title: String
     var subtitle: String
-    var items: [RealGramRelease.Item]
+    var items: [Item]
 }
 
 /// A sheet over whatever is on screen: a title, rows with icons, a hint, one button that also shows progress, and a

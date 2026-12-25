@@ -7,8 +7,8 @@ public enum RealGramInstallerError: Error, Equatable {
     /// The installed copy has no profile or signature of its own to go by.
     case notSigned
     case wrongPassword
-    /// The file is not a .p12, or is one iOS cannot read.
-    case unreadableCertificate
+    /// The file is not a .p12 with an RSA key; the text says what it is instead, for the log.
+    case unreadableCertificate(String)
     /// A certificate other than the one this copy is signed with.
     case otherCertificate
     case expiredCertificate

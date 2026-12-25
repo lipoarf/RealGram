@@ -22,8 +22,15 @@ final class ZipReader {
     let entries: [Entry]
     private let data: Data
 
-    init(url: URL) throws {
-        guard let data = try? Data(contentsOf: url, options: .alwaysMapped), data.count >= 22 else {
+    convenience init(url: URL) throws {
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else {
+            throw RealGramInstallerError.damagedPackage("zip")
+        }
+        try self.init(data: data)
+    }
+
+    init(data: Data) throws {
+        guard data.count >= 22 else {
             throw RealGramInstallerError.damagedPackage("zip")
         }
         self.data = data

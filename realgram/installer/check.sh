@@ -41,6 +41,38 @@ cmp "$WORK/requirement.txt" "$WORK/requirement-ours.txt"
 echo "ok: requirement for a certificate from Apple"
 
 $OPENSSL pkcs12 -export -inkey "$WORK/mine/key.pem" -in "$WORK/mine/cert.pem" -certfile "$WORK/mine/ca.pem" -passout pass:1 -out "$WORK/mine/identity.p12"
+
+# Every way a .p12 is written.
+MODERN="$(brew --prefix openssl@3)/bin/openssl"
+# p12 <name> <password> <more for openssl>
+p12() {
+    "$MODERN" pkcs12 -export -inkey "$WORK/mine/key.pem" -in "$WORK/mine/cert.pem" -certfile "$WORK/mine/ca.pem" -passout "pass:$2" -out "$WORK/$1.p12" "${@:3}"
+    "$WORK/check" p12 "$WORK/$1.p12" "$2" "$WORK/mine/cert.der"
+}
+"$WORK/check" p12 "$WORK/mine/identity.p12" 1 "$WORK/mine/cert.der"
+p12 modern 1
+p12 legacy 1 -legacy
+p12 tripledes "long password 123" -legacy -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES
+p12 aes128 "пароль" -keypbe AES-128-CBC -certpbe AES-128-CBC -macalg sha512
+p12 rc2 1 -legacy -keypbe PBE-SHA1-RC2-128 -certpbe PBE-SHA1-2DES
+p12 empty ""
+p12 empty-legacy "" -legacy
+p12 unchecked 1 -nomac
+p12 plain-certificate 1 -certpbe NONE
+mkdir "$WORK/zip"
+cp "$WORK/modern.p12" "$WORK/zip/Some certificate.p12"
+echo "not it" > "$WORK/zip/read me.txt"
+(cd "$WORK/zip" && zip -qr "$WORK/certificate.zip" .)
+"$WORK/check" p12 "$WORK/certificate.zip" 1 "$WORK/mine/cert.der"
+# As the keychain exports it.
+security create-keychain -p check "$WORK/export.keychain"
+security unlock-keychain -p check "$WORK/export.keychain"
+security import "$WORK/mine/identity.p12" -k "$WORK/export.keychain" -P 1 -A > /dev/null
+security set-key-partition-list -S apple-tool:,apple: -k check "$WORK/export.keychain" > /dev/null
+security export -k "$WORK/export.keychain" -t identities -f pkcs12 -P 1 -o "$WORK/keychain.p12"
+security delete-keychain "$WORK/export.keychain"
+"$WORK/check" p12 "$WORK/keychain.p12" 1 "$WORK/mine/cert.der"
+
 security create-keychain -p check "$KEYCHAIN"
 security set-keychain-settings "$KEYCHAIN"
 security unlock-keychain -p check "$KEYCHAIN"

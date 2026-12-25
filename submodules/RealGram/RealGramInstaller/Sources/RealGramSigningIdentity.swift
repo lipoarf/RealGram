@@ -17,33 +17,26 @@ public final class RealGramSigningIdentity {
         self.key = key
         self.fields = try CertificateFields(certificate: certificate)
         guard SecKeyIsAlgorithmSupported(key, .sign, .rsaSignatureMessagePKCS1v15SHA256) else {
-            throw RealGramInstallerError.unreadableCertificate
+            throw RealGramInstallerError.unreadableCertificate("key is not RSA")
         }
     }
 
-    /// Opens a .p12.
+    /// Opens a .p12, or a zip with one in it, which is how certificates are often sent.
     public convenience init(p12: Data, password: String) throws {
-        var items: CFArray?
-        let status = SecPKCS12Import(p12 as CFData, [kSecImportExportPassphrase as String: password] as CFDictionary, &items)
-        if status == errSecAuthFailed || status == errSecPkcs12VerifyFailure {
-            throw RealGramInstallerError.wrongPassword
+        let value = try PKCS12.open(try RealGramSigningIdentity.unpack(p12), password: password)
+        try self.init(certificate: value.certificate, key: value.key)
+    }
+
+    private static func unpack(_ file: Data) throws -> Data {
+        guard file.starts(with: Data("PK".utf8)) else {
+            return file
         }
-        guard status == errSecSuccess, let list = items as? [[String: Any]] else {
-            throw RealGramInstallerError.unreadableCertificate
+        let reader = try ZipReader(data: file)
+        let found = reader.entries.first(where: { !$0.path.hasPrefix("__MACOSX/") && ($0.path.lowercased().hasSuffix(".p12") || $0.path.lowercased().hasSuffix(".pfx")) })
+        guard let found else {
+            throw RealGramInstallerError.unreadableCertificate("zip without a .p12")
         }
-        for item in list {
-            guard let value = item[kSecImportItemIdentity as String], CFGetTypeID(value as CFTypeRef) == SecIdentityGetTypeID() else {
-                continue
-            }
-            let identity = value as! SecIdentity
-            var certificate: SecCertificate?
-            var key: SecKey?
-            if SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, SecIdentityCopyPrivateKey(identity, &key) == errSecSuccess, let certificate, let key {
-                try self.init(certificate: SecCertificateCopyData(certificate) as Data, key: key)
-                return
-            }
-        }
-        throw RealGramInstallerError.unreadableCertificate
+        return try reader.read(found)
     }
 
     func sign(_ data: Data) throws -> Data {

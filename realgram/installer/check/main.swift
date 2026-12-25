@@ -72,6 +72,22 @@ case "compare":
 case "requirement":
     // requirement <identity> <identifier> <result>: the requirement by itself, for csreq to read
     try Data(CodeSignature.requirements(identifier: arguments[3], identity: try identity(arguments[2])).dropFirst(20)).write(to: URL(fileURLWithPath: arguments[4]))
+case "p12":
+    // p12 <file> <password> <certificate>: opens with the right password only
+    let data = file(arguments[2])
+    let name = URL(fileURLWithPath: arguments[2]).lastPathComponent
+    let opened = try RealGramSigningIdentity(p12: data, password: arguments[3])
+    expect(opened.certificate == file(arguments[4]), "\(name) opens")
+    let message = Data("message".utf8)
+    let signature = try opened.sign(message)
+    let publicKey = SecCertificateCopyKey(SecCertificateCreateWithData(nil, opened.certificate as CFData)!)!
+    expect(SecKeyVerifySignature(publicKey, .rsaSignatureMessagePKCS1v15SHA256, message as CFData, signature as CFData, nil), "\(name): the key is the certificate's")
+    do {
+        let _ = try RealGramSigningIdentity(p12: data, password: arguments[3] + "x")
+        fail("\(name) opens with a wrong password")
+    } catch let error as RealGramInstallerError {
+        expect(error == .wrongPassword, "\(name) with a wrong password")
+    }
 case "small":
     expect(CRC32.checksum(Data("123456789".utf8)) == 0xcbf43926, "crc32")
     expect(CRC32.checksum(Data()) == 0, "crc32 of nothing")

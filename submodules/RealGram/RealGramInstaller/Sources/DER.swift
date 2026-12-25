@@ -150,7 +150,7 @@ struct CertificateFields {
 
     init(certificate: Data) throws {
         guard let root = try DER.parse(certificate).first, let body = root.children.first else {
-            throw RealGramInstallerError.unreadableCertificate
+            throw RealGramInstallerError.unreadableCertificate("x509")
         }
         var fields = body.children
         if fields.first?.tag == 0xa0 {
@@ -158,7 +158,7 @@ struct CertificateFields {
         }
         // serial, algorithm, issuer, validity, subject
         guard fields.count >= 5 else {
-            throw RealGramInstallerError.unreadableCertificate
+            throw RealGramInstallerError.unreadableCertificate("x509")
         }
         self.serial = fields[0].full
         self.issuer = fields[2].full

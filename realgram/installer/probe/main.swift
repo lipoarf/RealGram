@@ -35,8 +35,10 @@ func describe(_ error: Error) -> String {
     switch error as? RealGramInstallerError {
     case .wrongPassword:
         return "Пароль не подходит."
-    case .unreadableCertificate:
-        return "Это не .p12 или iOS не может его прочитать."
+    case .unreadableCertificate("mobileprovision"):
+        return "Это профиль (.mobileprovision). Нужен второй файл из того же набора, с окончанием .p12."
+    case let .unreadableCertificate(details):
+        return "Это не .p12: \(details)."
     case .otherCertificate:
         return "Это другой сертификат: приложение подписано не им. Нужен тот же .p12, что выбран в ESign."
     case .expiredCertificate:
@@ -195,6 +197,7 @@ final class ProbeController: UIViewController, UIDocumentPickerDelegate {
         })
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
         alert.addAction(UIAlertAction(title: "Готово", style: .default, handler: { [weak self, weak alert] _ in
+            Journal.shared.add("файл \(url.lastPathComponent), \(data.count) байт")
             self?.use(data, password: alert?.textFields?.first?.text ?? "")
         }))
         self.present(alert, animated: true)
@@ -341,7 +344,7 @@ func check(_ folder: String) {
         let status = RealGramCertificateStore.save(p12: data, password: "1")
         report(status == errSecSuccess && RealGramCertificateStore.load()?.name == "RealGram Check", "\(name).p12 is kept: \(status)")
     }
-    report(error(Data("no".utf8), "1") == .unreadableCertificate, "not a .p12")
+    report(error(Data("no".utf8), "1") == .unreadableCertificate("2 bytes, 6e6f"), "not a .p12")
     RealGramCertificateStore.remove()
     report(RealGramCertificateStore.load() == nil, "the certificate is forgotten")
 

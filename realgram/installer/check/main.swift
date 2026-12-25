@@ -66,7 +66,7 @@ case "compare":
     }
     // The first page has the signature's size in it, which is ours to choose.
     let firstPage = Int(first.bigEndian32(8)) - 8
-    expect(first.count == second.count, "\(arguments[2]): code directory of the same size")
+    expect(first.count == second.count, "\(arguments[2]): code directory of the same size, \(first.count) and \(second.count)")
     expect(first[..<firstPage] == second[..<firstPage], "\(arguments[2]): the same header, identifier and hashes of the parts")
     expect(first[(firstPage + 32)...] == second[(firstPage + 32)...], "\(arguments[2]): the same hashes of the code")
 case "requirement":

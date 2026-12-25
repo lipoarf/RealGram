@@ -116,7 +116,9 @@ enum CodeSignature {
             specialHashes.append(Data(SHA256.hash(data: entitlementsDER)))
         }
         let identifier = Data(contents.identifier.utf8) + [0]
-        let team = signer.identity.fields.organizationalUnit.isEmpty ? Data() : Data(signer.identity.fields.organizationalUnit.utf8) + [0]
+        // Only Apple gives teams, so only its certificates name one.
+        let teamIdentifier = signer.identity.fields.isFromApple ? signer.identity.fields.organizationalUnit : ""
+        let team = teamIdentifier.isEmpty ? Data() : Data(teamIdentifier.utf8) + [0]
         let hashOffset = 88 + identifier.count + team.count + specialHashes.count * 32
         let directorySize = hashOffset + pageCount * 32
 

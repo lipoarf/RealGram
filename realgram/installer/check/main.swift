@@ -64,11 +64,12 @@ case "compare":
     guard let first = ours[0], let second = theirs[0] else {
         fail("no code directory")
     }
-    // The first page has the signature's size in it, which is ours to choose.
+    // The pages with the executable's header have the signature's size in them, which is ours to choose.
     let firstPage = Int(first.bigEndian32(8)) - 8
+    let headerPages = (32 + Int(file(arguments[3]).littleEndian32(20)) + 4095) / 4096
     expect(first.count == second.count, "\(arguments[2]): code directory of the same size, \(first.count) and \(second.count)")
     expect(first[..<firstPage] == second[..<firstPage], "\(arguments[2]): the same header, identifier and hashes of the parts")
-    expect(first[(firstPage + 32)...] == second[(firstPage + 32)...], "\(arguments[2]): the same hashes of the code")
+    expect(first[(firstPage + headerPages * 32)...] == second[(firstPage + headerPages * 32)...], "\(arguments[2]): the same hashes of the code after \(headerPages) pages of header")
 case "requirement":
     // requirement <identity> <identifier> <result>: the requirement by itself, for csreq to read
     try Data(CodeSignature.requirements(identifier: arguments[3], identity: try identity(arguments[2])).dropFirst(20)).write(to: URL(fileURLWithPath: arguments[4]))

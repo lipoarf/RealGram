@@ -33,8 +33,12 @@ identity mine "Test" "RealGram Check" ABCDE12345
 identity apple "Apple Inc." "iPhone Distribution: Somebody (ABCDE12345)" ABCDE12345
 
 # The requirement codesign gives to a certificate from Apple.
-csreq -r="identifier \"$IDENTIFIER\" and anchor apple generic and certificate leaf[subject.CN] = \"iPhone Distribution: Somebody (ABCDE12345)\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */" -b "$WORK/requirement"
+# csreq groups the conditions in another order than codesign, so it is what they say that is compared.
+csreq -r="identifier \"$IDENTIFIER\" and anchor apple generic and certificate leaf[subject.CN] = \"iPhone Distribution: Somebody (ABCDE12345)\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */" -t > "$WORK/requirement.txt"
 "$WORK/check" requirement "$WORK/apple" "$IDENTIFIER" "$WORK/requirement"
+csreq -r "$WORK/requirement" -t | tee "$WORK/requirement-ours.txt"
+cmp "$WORK/requirement.txt" "$WORK/requirement-ours.txt"
+echo "ok: requirement for a certificate from Apple"
 
 $OPENSSL pkcs12 -export -inkey "$WORK/mine/key.pem" -in "$WORK/mine/cert.pem" -certfile "$WORK/mine/ca.pem" -passout pass:1 -out "$WORK/mine/identity.p12"
 security create-keychain -p check "$KEYCHAIN"

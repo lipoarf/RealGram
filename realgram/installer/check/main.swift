@@ -70,8 +70,8 @@ case "compare":
     expect(first[..<firstPage] == second[..<firstPage], "\(arguments[2]): the same header, identifier and hashes of the parts")
     expect(first[(firstPage + 32)...] == second[(firstPage + 32)...], "\(arguments[2]): the same hashes of the code")
 case "requirement":
-    // requirement <identity> <identifier> <csreq's>
-    expect(CodeSignature.requirements(identifier: arguments[3], identity: try identity(arguments[2])).dropFirst(20) == file(arguments[4]), "requirement for a certificate from Apple")
+    // requirement <identity> <identifier> <result>: the requirement by itself, for csreq to read
+    try Data(CodeSignature.requirements(identifier: arguments[3], identity: try identity(arguments[2])).dropFirst(20)).write(to: URL(fileURLWithPath: arguments[4]))
 case "small":
     expect(CRC32.checksum(Data("123456789".utf8)) == 0xcbf43926, "crc32")
     expect(CRC32.checksum(Data()) == 0, "crc32 of nothing")

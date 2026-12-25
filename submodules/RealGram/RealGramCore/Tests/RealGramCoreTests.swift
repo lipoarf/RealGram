@@ -470,7 +470,7 @@ final class RealGramMemoryTests: XCTestCase {
 
     func testDigestOfALongChatIsShortAndTelling() {
         let talk = ["ну да вот так как то", "а потом что было то", "ладно давай тогда так", "и что он на это сказал"]
-        var lines = (0 ..< 20_000).map { self.digestLine($0, talk[$0 % talk.count] + " " + String(repeating: "а", count: $0 % 7) + "х \($0 % 900)") }
+        var lines = (0 ..< 20_000).map { self.digestLine($0, talk[$0 % talk.count] + " " + String(repeating: "а", count: $0 % 7) + "х \($0)") }
         let facts = [600: "у меня аллергия на орехи, запомни", 9000: "моя сестра живёт в Казани", 19_500: "мой день рождения 14 марта"]
         for (index, text) in facts {
             lines[index] = self.digestLine(index, text)

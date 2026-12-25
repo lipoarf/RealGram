@@ -1,0 +1,39 @@
+# RealGram — модель, которая работает прямо на телефоне: проверка, понимает ли она русские команды, и маленькое пробное
+# приложение (артефакт probe, подписать в ESign), которое меряет скорость и память на настоящем айфоне.
+name: RealGram brain
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "realgram/brain/**"
+      - ".github/workflows/realgram-brain.yml"
+
+concurrency:
+  group: realgram-brain-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  russian:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q litert-lm-api==0.21.0
+      - run: bash realgram/brain/model.sh model "$RUNNER_TEMP/model"
+      - run: python -u realgram/brain/ask.py "$RUNNER_TEMP/model/model.litertlm"
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash realgram/brain/probe/build.sh "$RUNNER_TEMP/probe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: ${{ runner.temp }}/probe
+          if-no-files-found: ignore

@@ -18,19 +18,12 @@ concurrency:
 
 jobs:
   check:
-    runs-on: xcode-27
+    # Its own code needs nothing of Xcode 27, and these machines are easier to get.
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode 27
-        run: |
-          for candidate in /Applications/Xcode*.app; do
-            version="$(defaults read "$candidate/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)"
-            case "$version" in
-              27*) sudo xcode-select -s "$(cd "$candidate" && pwd -P)/Contents/Developer"; break ;;
-            esac
-          done
-          xcodebuild -version
+      - run: xcodebuild -version
       - name: Check
         run: |
           mkdir -p "$RUNNER_TEMP/logs"

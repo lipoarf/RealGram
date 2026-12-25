@@ -14,16 +14,16 @@ public enum RealGramCertificateStore {
         kSecAttrAccount as String: "p12"
     ]
 
-    @discardableResult
-    public static func save(p12: Data, password: String) -> Bool {
+    /// The keychain's own answer, `errSecSuccess` when the certificate is kept.
+    public static func save(p12: Data, password: String) -> OSStatus {
         guard let data = try? JSONEncoder().encode(Item(p12: p12, password: password)) else {
-            return false
+            return errSecParam
         }
         self.remove()
         var item = self.query
         item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        return SecItemAdd(item as CFDictionary, nil)
     }
 
     public static func load() -> RealGramSigningIdentity? {

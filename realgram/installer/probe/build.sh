@@ -5,10 +5,10 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 WORK="$(mktemp -d)"
 
-# app <sdk> <target> <folder>
+# app <sdk> <target> <folder> <more for the compiler>
 app() {
     mkdir -p "$3"
-    xcrun --sdk "$1" swiftc -O -warnings-as-errors -module-name Probe -target "$2" -o "$3/Probe" "$ROOT"/submodules/RealGram/RealGramInstaller/Sources/*.swift "$ROOT/realgram/installer/probe/main.swift"
+    xcrun --sdk "$1" swiftc -O -warnings-as-errors -module-name Probe -target "$2" "${@:4}" -o "$3/Probe" "$ROOT"/submodules/RealGram/RealGramInstaller/Sources/*.swift "$ROOT/realgram/installer/probe/main.swift"
     cat > "$3/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -38,7 +38,13 @@ PLIST
     printf 'APPL????' > "$3/PkgInfo"
 }
 app iphoneos arm64-apple-ios15.0 "$WORK/Payload/Probe.app" & device=$!
-app iphonesimulator arm64-apple-ios15.0-simulator "$WORK/simulator/Probe.app" & simulator=$!
+# An app without an identifier of its own gets no keychain. A simulator reads it from the executable, not the signature.
+cat > "$WORK/entitlements.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>application-identifier</key><string>ABCDE12345.com.masezev.realgram.probe</string></dict></plist>
+PLIST
+app iphonesimulator arm64-apple-ios15.0-simulator "$WORK/simulator/Probe.app" -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$WORK/entitlements.plist" & simulator=$!
 wait $device
 wait $simulator
 codesign -s - "$WORK/Payload/Probe.app"
@@ -66,5 +72,5 @@ xcrun simctl launch --terminate-running-process "$DEVICE" com.masezev.realgram.p
 sleep 4
 xcrun simctl io "$DEVICE" screenshot "$OUT/probe.png" > /dev/null 2>&1
 grep -q "CHECK FINISHED" "$OUT/simulator.txt"
-! grep -q "FAILED" "$OUT/simulator.txt"
+if grep "FAILED" "$OUT/simulator.txt"; then exit 1; fi
 echo "probe: works in a simulator"

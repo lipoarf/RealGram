@@ -204,7 +204,8 @@ final class ProbeController: UIViewController, UIDocumentPickerDelegate {
         do {
             let identity = try RealGramSigningIdentity(p12: data, password: password)
             try RealGramInstalledApp(url: Bundle.main.bundleURL).check(identity)
-            Journal.shared.add(RealGramCertificateStore.save(p12: data, password: password) ? "сертификат подходит, сохранён" : "сертификат подходит, но не сохранился")
+            let status = RealGramCertificateStore.save(p12: data, password: password)
+            Journal.shared.add(status == errSecSuccess ? "сертификат подходит, сохранён" : "сертификат подходит, но не сохранился: \(status)")
             self.identity = identity
             self.showCertificate()
         } catch let error {
@@ -337,7 +338,8 @@ func check(_ folder: String) {
         }
         report(error(data, "1") == nil, "\(name).p12 opens: \(String(describing: error(data, "1")))")
         report(error(data, "2") == .wrongPassword, "\(name).p12 with a wrong password: \(String(describing: error(data, "2")))")
-        report(RealGramCertificateStore.save(p12: data, password: "1") && RealGramCertificateStore.load()?.name == "RealGram Check", "\(name).p12 is kept")
+        let status = RealGramCertificateStore.save(p12: data, password: "1")
+        report(status == errSecSuccess && RealGramCertificateStore.load()?.name == "RealGram Check", "\(name).p12 is kept: \(status)")
     }
     report(error(Data("no".utf8), "1") == .unreadableCertificate, "not a .p12")
     RealGramCertificateStore.remove()

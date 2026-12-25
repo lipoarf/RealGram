@@ -68,8 +68,8 @@ SIMCTL_CHILD_PROBE_CHECK="$WORK/certificates" xcrun simctl launch --console-pty 
 for _ in $(seq 60); do grep -q "CHECK FINISHED" "$OUT/simulator.txt" 2> /dev/null && break; sleep 1; done
 kill $launched 2> /dev/null || true
 cat "$OUT/simulator.txt"
-xcrun simctl launch --terminate-running-process "$DEVICE" com.masezev.realgram.probe > /dev/null
-sleep 4
+xcrun simctl launch --terminate-running-process "$DEVICE" com.masezev.realgram.probe
+sleep 15
 xcrun simctl io "$DEVICE" screenshot "$OUT/probe.png" > /dev/null 2>&1
 grep -q "CHECK FINISHED" "$OUT/simulator.txt"
 if grep "FAILED" "$OUT/simulator.txt"; then exit 1; fi

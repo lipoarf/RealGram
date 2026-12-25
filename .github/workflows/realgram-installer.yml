@@ -1,0 +1,36 @@
+# RealGram — обновление изнутри приложения: подпись сверяется с codesign от Apple на настоящем IPA, и собирается
+# маленькое пробное приложение (артефакт probe, подписать в ESign), которое на телефоне обновляет само себя.
+name: RealGram installer
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "realgram/installer/**"
+      - "realgram/install/**"
+      - "submodules/RealGram/RealGramInstaller/**"
+      - ".github/workflows/realgram-installer.yml"
+
+concurrency:
+  group: realgram-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signing:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash realgram/installer/check.sh
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash realgram/installer/probe/build.sh "$RUNNER_TEMP/probe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: ${{ runner.temp }}/probe
+          if-no-files-found: ignore

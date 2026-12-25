@@ -158,7 +158,7 @@ private func holds(_ expected: Any, _ found: Any?) -> Bool {
         return (found as? Bool) == expected || (found as? String)?.lowercased() == "\(expected)"
     }
     let found = "\(found ?? "")".lowercased().replacingOccurrences(of: "ё", with: "е")
-    return "\(expected)".components(separatedBy: "|").contains(where: { found.contains($0) })
+    return "\(expected)".components(separatedBy: "|").contains(where: { $0.isEmpty || found.contains($0) })
 }
 
 private func seconds(since date: Date) -> String {

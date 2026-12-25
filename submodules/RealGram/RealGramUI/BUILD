@@ -28,6 +28,7 @@ swift_library(
         "//submodules/PhoneNumberFormat:PhoneNumberFormat",
         "//submodules/RealGram/RealGramCore:RealGramCore",
         "//submodules/RealGram/RealGramIcons:RealGramIcons",
+        "//submodules/RealGram/RealGramInstaller:RealGramInstaller",
         "//submodules/RealGram/RealGramSeasons:RealGramSeasons",
     ],
     visibility = [

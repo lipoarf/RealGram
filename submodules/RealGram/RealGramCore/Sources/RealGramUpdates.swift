@@ -66,6 +66,9 @@ public final class RealGramUpdates: @unchecked Sendable {
         static let postponedRelease = "realgram.updates.postponedRelease"
         static let postponedAt = "realgram.updates.postponedAt"
         static let usesRemoteRules = "realgram.updates.usesRemoteRules"
+        static let installingRelease = "realgram.updates.installingRelease"
+        static let installingAt = "realgram.updates.installingAt"
+        static let askedCertificate = "realgram.updates.askedCertificate"
     }
 
     public enum CheckError: Error {
@@ -132,6 +135,36 @@ public final class RealGramUpdates: @unchecked Sendable {
             return false
         }
         return abs(now.timeIntervalSince(date)) < interval
+    }
+
+    /// RealGram handed version `number` to iOS and is about to close.
+    public func installStarted(number: Int, at date: Date = Date()) {
+        self.defaults.set(number, forKey: Key.installingRelease)
+        self.defaults.set(date, forKey: Key.installingAt)
+    }
+
+    /// The version iOS was given and did not install, if there is one.
+    public var failedInstall: Int? {
+        return self.failedInstall(current: RealGramRelease.current.number, now: Date())
+    }
+
+    func failedInstall(current: Int, now: Date) -> Int? {
+        let number = self.defaults.integer(forKey: Key.installingRelease)
+        // Opened at once, the old version may still be there while the new one is on its way.
+        guard number > current, let date = self.defaults.object(forKey: Key.installingAt) as? Date, abs(now.timeIntervalSince(date)) > 120.0 else {
+            return nil
+        }
+        return number
+    }
+
+    /// The installed certificate the user was already asked for, so that the window comes up once for each.
+    public var askedCertificate: String {
+        get {
+            return self.defaults.string(forKey: Key.askedCertificate) ?? ""
+        }
+        set {
+            self.defaults.set(newValue, forKey: Key.askedCertificate)
+        }
     }
 
     /// The last version a notification told of.

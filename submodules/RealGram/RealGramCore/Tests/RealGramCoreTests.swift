@@ -568,4 +568,16 @@ final class RealGramMemoryTests: XCTestCase {
         XCTAssertEqual(numbers.count, releases.count)
         XCTAssertEqual(numbers, Array(numbers.sorted().reversed()))
     }
+
+    func testInstallThatDidNotHappen() {
+        let updates = RealGramUpdates(defaults: UserDefaults(suiteName: "realgram.tests.install.\(UUID().uuidString)")!)
+        let now = Date()
+        XCTAssertNil(updates.failedInstall(current: 13, now: now))
+        updates.installStarted(number: 14, at: now)
+        // The new version may still be on its way.
+        XCTAssertNil(updates.failedInstall(current: 13, now: now.addingTimeInterval(30.0)))
+        XCTAssertEqual(updates.failedInstall(current: 13, now: now.addingTimeInterval(300.0)), 14)
+        XCTAssertNil(updates.failedInstall(current: 14, now: now.addingTimeInterval(300.0)))
+        XCTAssertNil(updates.failedInstall(current: 15, now: now.addingTimeInterval(300.0)))
+    }
 }

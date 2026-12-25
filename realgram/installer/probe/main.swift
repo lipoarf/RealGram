@@ -263,7 +263,7 @@ final class ProbeController: UIViewController, UIDocumentPickerDelegate {
                 self?.showStatus("Передаю iPhone: \(Int(value * 100.0))%")
             case .closing:
                 self?.showStatus("Закрываюсь. Подождите минуту и откройте приложение снова.")
-            case .declined:
+            case .declined, .unanswered:
                 self?.showStatus("Установка отменена.")
                 self?.updateButton.isEnabled = true
             case let .failed(error):

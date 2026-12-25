@@ -27,7 +27,7 @@ public final class RealGramSigningIdentity {
         try self.init(certificate: value.certificate, key: value.key)
     }
 
-    private static func unpack(_ file: Data) throws -> Data {
+    fileprivate static func unpack(_ file: Data) throws -> Data {
         guard file.starts(with: Data("PK".utf8)) else {
             return file
         }
@@ -45,5 +45,22 @@ public final class RealGramSigningIdentity {
             throw RealGramInstallerError.signingFailed(error.map { String(describing: $0.takeRetainedValue()) } ?? "key")
         }
         return signature as Data
+    }
+}
+
+public extension RealGramSigningIdentity {
+    /// Whether a file looks like a .p12, or a zip with one in it, without its password.
+    static func isCertificate(_ data: Data) -> Bool {
+        guard data.count < 5 * 1024 * 1024 else {
+            return false
+        }
+        if data.starts(with: Data("PK".utf8)) {
+            return (try? self.unpack(data)) != nil
+        }
+        // A version, 3, then what is kept.
+        guard let parts = (try? DER.parse(data))?.first?.children, parts.count >= 2 else {
+            return false
+        }
+        return parts[0].tag == 0x02 && parts[0].content == Data([3])
     }
 }

@@ -3,11 +3,11 @@ import Foundation
 /// The plist that tells iOS where to get an app. iOS takes it only over https with a certificate it trusts, which a phone
 /// cannot have for itself, so it comes from the internet; the app it points to is on the phone.
 public enum RealGramInstallManifest {
-    /// `RealGram`'s own, for the usual identifier; and a public service that writes the same for any other one. The
-    /// service learns the identifier, name and version, nothing else.
+    /// RealGram's own, which realgram/publish-update.py writes for the usual identifier; and a public service that writes
+    /// the same for any other one. The service learns the identifier, name and version, nothing else.
     static func sources(bundleIdentifier: String, version: String, title: String) -> [URL] {
         var result: [URL] = []
-        if let name = bundleIdentifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".-"))), let url = URL(string: "https://raw.githubusercontent.com/lipoarf/RealGram/realgram/realgram/install/\(name).plist") {
+        if let name = bundleIdentifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".-"))), let url = URL(string: "https://raw.githubusercontent.com/lipoarf/RealGram-updates/main/install/\(name).plist") {
             result.append(url)
         }
         var service = URLComponents()

@@ -12,8 +12,9 @@ public final class RealGramSelfInstall {
         case sending(Double)
         /// The app is about to close.
         case closing
-        /// The user said no, or iOS showed nothing.
         case declined
+        /// iOS did not ask at all, as far as one can tell.
+        case unanswered
         case failed(RealGramInstallerError)
     }
 
@@ -26,11 +27,12 @@ public final class RealGramSelfInstall {
     private let title: String
     private var observers: [NSObjectProtocol] = []
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
-    private var hasAsked = false
     private var isRequested = false
-    private var usesBrowser = false
+    private let usesBrowser: Bool
 
-    public init(package: URL, bundleIdentifier: String, version: String, title: String) throws {
+    /// `usesBrowser`: some versions of iOS take the link only from a browser. For a try after an unanswered one.
+    public init(package: URL, bundleIdentifier: String, version: String, title: String, usesBrowser: Bool = false) throws {
+        self.usesBrowser = usesBrowser
         self.server = try RealGramInstallServer(file: package)
         self.bundleIdentifier = bundleIdentifier
         self.version = version
@@ -98,48 +100,41 @@ public final class RealGramSelfInstall {
             UIApplication.shared.endBackgroundTask(self.backgroundTask)
             self.backgroundTask = .invalid
         })
-        // iOS's question takes the app's focus; getting it back with nothing asked of the server means "no".
-        self.observers.append(NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
-            self?.log?("вопрос iOS на экране")
-            self?.hasAsked = true
-        }))
+        // While iOS's question is on the screen the app hears nothing of it. The answer takes the app's focus for a moment;
+        // getting it back with nothing asked of the server means "no".
         self.observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: { [weak self] _ in
             self?.log?("приложение снова активно")
             self?.checkDeclined()
         }))
         self.state?(.asking)
-        UIApplication.shared.open(link, options: [:], completionHandler: { [weak self] isOpened in
+        var address = link
+        if self.usesBrowser, let page = URL(string: "http://127.0.0.1:\(RealGramInstallServer.port)/install") {
+            self.log?("через браузер")
+            address = page
+        }
+        UIApplication.shared.open(address, options: [:], completionHandler: { [weak self] isOpened in
             self?.log?(isOpened ? "запрос на установку отправлен" : "iOS не приняла запрос на установку")
             if !isOpened {
-                self?.askInBrowser()
+                self?.giveUp(.unanswered)
             }
         })
-        DispatchQueue.main.asyncAfter(deadline: .now() + 12.0, execute: { [weak self] in
-            guard let self, !self.hasAsked, !self.isRequested else {
-                return
-            }
-            self.askInBrowser()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180.0, execute: { [weak self] in
+            self?.giveUp(.unanswered)
         })
     }
 
-    /// Some versions of iOS take such a link only from a browser.
-    private func askInBrowser() {
-        guard !self.usesBrowser, let page = URL(string: "http://127.0.0.1:\(RealGramInstallServer.port)/install") else {
+    private func giveUp(_ state: State) {
+        guard !self.isRequested, !self.observers.isEmpty else {
             return
         }
-        self.usesBrowser = true
-        self.log?("пробую через браузер")
-        UIApplication.shared.open(page, options: [:], completionHandler: nil)
+        self.log?("iOS не попросила файл")
+        self.stop()
+        self.state?(state)
     }
 
     private func checkDeclined() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15.0, execute: { [weak self] in
-            guard let self, !self.isRequested, !self.observers.isEmpty else {
-                return
-            }
-            self.log?("iOS не попросила файл")
-            self.stop()
-            self.state?(.declined)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: { [weak self] in
+            self?.giveUp(.declined)
         })
     }
 

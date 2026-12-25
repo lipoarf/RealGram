@@ -27,6 +27,7 @@ import StoryContainerScreen
 import WallpaperGalleryScreen
 import BrowserUI
 import PeerMessagesMediaPlaylist
+import RealGramUI
 
 func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
     var story: TelegramMediaStory?
@@ -276,6 +277,16 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                         } else {
                             presentDocumentPreviewController(rootController: rootController, theme: presentationData.theme, strings: presentationData.strings, postbox: params.context.account.postbox, file: file, canShare: canShare)
                         }
+                    }
+                    if realGramOpenCertificate(context: params.context, fileName: file.fileName ?? "", data: {
+                        guard let path = params.context.engine.resources.completedResourcePath(id: EngineMediaResource.Id(file.resource.id)) else {
+                            return nil
+                        }
+                        return try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedRead)
+                    }, present: { controller in
+                        params.present(controller, nil, .window(.root))
+                    }, openFile: proceed) {
+                        return true
                     }
                     if file.mimeType.contains("image/svg") {
                         let presentationData = params.context.sharedContext.currentPresentationData.with { $0 }

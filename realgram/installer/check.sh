@@ -16,7 +16,7 @@ fi
 
 swiftc -O -warnings-as-errors -target "$(uname -m)-apple-macos13.0" -o "$WORK/check" "$ROOT"/submodules/RealGram/RealGramInstaller/Sources/*.swift "$ROOT/realgram/installer/check/main.swift"
 echo "RealGramInstaller: compiles for macOS"
-"$WORK/check" small "$ROOT/realgram/install/com.masezev.realgram.plist"
+"$WORK/check" small "$ROOT/realgram/install/template.plist"
 
 # identity <folder> <issuer> <subject> <OU>
 identity() {

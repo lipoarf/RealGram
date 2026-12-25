@@ -10,86 +10,6 @@ import AccountContext
 import RealGramCore
 import RealGramIcons
 
-/// Downloads a newer RealGram to a file for the signing app. iOS lets no app replace itself, so the last step, signing
-/// and installing, is in the app the user installs RealGram with. Main queue only.
-final class RealGramUpdateDownload: NSObject, URLSessionDownloadDelegate {
-    enum State: Equatable {
-        case idle
-        case downloading(Int)
-        case ready(URL)
-        case failed(String)
-    }
-
-    static let shared = RealGramUpdateDownload()
-
-    private let statePromise = ValuePromise<State>(.idle, ignoreRepeated: true)
-    private(set) var state: State = .idle {
-        didSet {
-            self.statePromise.set(self.state)
-        }
-    }
-    private var session: URLSession?
-    private var number = 0
-
-    var stateSignal: Signal<State, NoError> {
-        return self.statePromise.get()
-    }
-
-    /// The state of version `number`'s download: another version's does not count.
-    func state(number: Int) -> State {
-        return self.number == number ? self.state : .idle
-    }
-
-    func start(url: URL, number: Int, version: String) {
-        if case .downloading = self.state {
-            return
-        }
-        if case let .ready(file) = self.state, self.number == number, FileManager.default.fileExists(atPath: file.path) {
-            return
-        }
-        self.number = number
-        self.fileName = "RealGram-\(version).ipa"
-        self.state = .downloading(0)
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
-        self.session = session
-        session.downloadTask(with: url).resume()
-    }
-
-    private var fileName = "RealGram.ipa"
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if totalBytesExpectedToWrite > 0 {
-            self.state = .downloading(Int(totalBytesWritten * 100 / totalBytesExpectedToWrite))
-        }
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        if let status = (downloadTask.response as? HTTPURLResponse)?.statusCode, status != 200 {
-            self.state = .failed("HTTP \(status)")
-            return
-        }
-        // The file goes away when this returns.
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("realgram-update", isDirectory: true)
-        let file = folder.appendingPathComponent(self.fileName)
-        do {
-            let _ = try? FileManager.default.removeItem(at: folder)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: location, to: file)
-            self.state = .ready(file)
-        } catch let error {
-            self.state = .failed(error.localizedDescription)
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        session.finishTasksAndInvalidate()
-        self.session = nil
-        if let error {
-            self.state = .failed(error.localizedDescription)
-        }
-    }
-}
-
 /// Looks for a new version at launch, whenever RealGram is opened and every few hours. A newer one comes up as a sheet
 /// over the screen, or as a notification in the background; the channel autopilot hears of it too. After an update shows
 /// what is new. Main queue only.
@@ -105,6 +25,7 @@ public final class RealGramUpdateManager {
     private var present: ((ViewController) -> Void)?
     private var timer: SwiftSignalKit.Timer?
     private weak var sheet: RealGramUpdateSheetController?
+    private weak var certificateSheet: RealGramCertificateSheetController?
     private let unlockDisposable = MetaDisposable()
     private let downloadDisposable = MetaDisposable()
 
@@ -130,13 +51,21 @@ public final class RealGramUpdateManager {
             guard let self else {
                 return
             }
+            RealGramUpdateDownload.shared.removeOldFiles()
             self.showWhatsNew()
-            self.showSheetIfNeeded()
-            self.check()
+            RealGramUpdateCertificate.shared.load(completion: { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                self.askForCertificateIfNeeded()
+                self.showSheetIfNeeded()
+                self.check()
+            })
         })
     }
 
     private func opened() {
+        self.askForCertificateIfNeeded()
         self.showSheetIfNeeded()
         if let checkedAt = RealGramUpdates.shared.checkedAt, abs(checkedAt.timeIntervalSinceNow) < RealGramUpdateManager.checkInterval {
             return
@@ -178,6 +107,30 @@ public final class RealGramUpdateManager {
         })
     }
 
+    /// Right after RealGram is installed, not when an update is already waiting. Once for each certificate it is signed
+    /// with.
+    private func askForCertificateIfNeeded() {
+        let certificate = RealGramUpdateCertificate.shared
+        guard let context = self.context, case .missing = certificate.state, RealGramUpdates.shared.available == nil, RealGramUpdates.shared.askedCertificate != certificate.installedKey else {
+            return
+        }
+        self.unlockDisposable.set((context.sharedContext.appLockContext.isPasscodeLocked
+        |> filter { !$0 }
+        |> take(1)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            guard let self, self.certificateSheet == nil, self.sheet == nil, UIApplication.shared.applicationState == .active else {
+                return
+            }
+            let sheet = RealGramCertificateSheetController(context: context, purpose: .launch)
+            sheet.completion = { [weak self] _ in
+                RealGramUpdates.shared.askedCertificate = certificate.installedKey
+                self?.showSheetIfNeeded()
+            }
+            self.certificateSheet = sheet
+            context.sharedContext.presentGlobalController(sheet, nil)
+        }))
+    }
+
     /// Shows the sheet for a version the user has not put off, once a passcode lock is open.
     private func showSheetIfNeeded(isDownloaded: Bool = false) {
         guard let context = self.context, let available = RealGramUpdates.shared.available else {
@@ -190,7 +143,7 @@ public final class RealGramUpdateManager {
         |> filter { !$0 }
         |> take(1)
         |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
-            guard let self, self.sheet == nil, UIApplication.shared.applicationState == .active else {
+            guard let self, self.sheet == nil, self.certificateSheet == nil, UIApplication.shared.applicationState == .active else {
                 return
             }
             let sheet = RealGramUpdateSheetController(context: context, release: available.release, url: available.url, size: available.size)
@@ -226,13 +179,15 @@ private final class RealGramUpdatesArguments {
     let share: () -> Void
     let open: (RealGramRelease) -> Void
     let setUsesRules: (Bool) -> Void
+    let certificate: () -> Void
 
-    init(check: @escaping () -> Void, download: @escaping () -> Void, share: @escaping () -> Void, open: @escaping (RealGramRelease) -> Void, setUsesRules: @escaping (Bool) -> Void) {
+    init(check: @escaping () -> Void, download: @escaping () -> Void, share: @escaping () -> Void, open: @escaping (RealGramRelease) -> Void, setUsesRules: @escaping (Bool) -> Void, certificate: @escaping () -> Void) {
         self.check = check
         self.download = download
         self.share = share
         self.open = open
         self.setUsesRules = setUsesRules
+        self.certificate = certificate
     }
 }
 
@@ -245,6 +200,8 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
     case newFooter(String)
     case check(String, Bool)
     case checkFooter(String)
+    case certificate(String, String)
+    case certificateFooter(String)
     case historyHeader(String)
     case release(Int32, String, String, RealGramRelease)
     case rulesHeader(String)
@@ -257,10 +214,12 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
             return 0
         case .check, .checkFooter:
             return 1
-        case .historyHeader, .release:
+        case .certificate, .certificateFooter:
             return 2
-        case .rulesHeader, .usesRules, .rulesFooter:
+        case .historyHeader, .release:
             return 3
+        case .rulesHeader, .usesRules, .rulesFooter:
+            return 4
         }
     }
 
@@ -282,8 +241,12 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
             return 5
         case .checkFooter:
             return 6
-        case .historyHeader:
+        case .certificate:
             return 7
+        case .certificateFooter:
+            return 8
+        case .historyHeader:
+            return 9
         case let .release(index, _, _, _):
             return 100 + index
         case .rulesHeader:
@@ -306,7 +269,7 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
             return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
         case let .newHeader(text), let .historyHeader(text), let .rulesHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .newFooter(text), let .checkFooter(text), let .rulesFooter(text):
+        case let .newFooter(text), let .checkFooter(text), let .certificateFooter(text), let .rulesFooter(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .newRelease(title, label, release), let .release(_, title, label, release):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
@@ -328,6 +291,10 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
                     arguments.check()
                 }
             })
+        case let .certificate(title, label):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
+                arguments.certificate()
+            })
         case let .usesRules(title, value):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                 arguments.setUsesRules(value)
@@ -336,28 +303,51 @@ private enum RealGramUpdatesEntry: ItemListNodeEntry {
     }
 }
 
-private func realGramUpdatesEntries(presentationData: PresentationData, download: RealGramUpdateDownload.State, isChecking: Bool, checkError: String?) -> [RealGramUpdatesEntry] {
+private func realGramUpdatesEntries(presentationData: PresentationData, download: RealGramUpdateDownload.State, certificate: RealGramUpdateCertificate.State, isChecking: Bool, checkError: String?) -> [RealGramUpdatesEntry] {
     let t: (String, String) -> String = { russian, english in
         return RealGramStrings.t(presentationData, russian, english)
     }
     let updates = RealGramUpdates.shared
+    var isReady = false
+    if case .ready = certificate {
+        isReady = true
+    }
     var entries: [RealGramUpdatesEntry] = []
     entries.append(.hero(RealGramHero(picture: .icon("R", RealGramIcons.violet), title: "RealGram \(RealGramRelease.current.version)", text: updates.available.map { t("Вышла версия \($0.release.version)", "Version \($0.release.version) is out") } ?? t("У вас последняя версия", "You have the latest version"))))
     if let available = updates.available {
         entries.append(.newHeader(t("ДОСТУПНО ОБНОВЛЕНИЕ", "UPDATE AVAILABLE")))
         entries.append(.newRelease("RealGram \(available.release.version)", available.release.title, available.release))
         let megabytes = available.size / (1024 * 1024)
+        var installError = ""
         switch download {
         case .idle:
-            entries.append(.download(t("Скачать (\(megabytes) МБ)", "Download (\(megabytes) MB)"), true))
+            entries.append(.download(isReady ? t("Обновить (\(megabytes) МБ)", "Update (\(megabytes) MB)") : t("Скачать (\(megabytes) МБ)", "Download (\(megabytes) MB)"), true))
         case let .downloading(percent):
             entries.append(.download(t("Скачиваю… \(percent)%", "Downloading… \(percent)%"), false))
         case .ready:
+            if isReady {
+                entries.append(.download(t("Установить", "Install"), true))
+            }
             entries.append(.share(t("Открыть в ESign…", "Open in ESign…")))
+        case let .signing(percent):
+            entries.append(.download(t("Подписываю… \(percent)%", "Signing… \(percent)%"), false))
+        case .asking:
+            entries.append(.download(t("Нажмите «Установить» в вопросе iPhone", "Tap Install when the iPhone asks"), false))
+        case let .sending(percent):
+            entries.append(.download(t("Устанавливаю… \(percent)%", "Installing… \(percent)%"), false))
+        case .closing:
+            entries.append(.download(t("Закрываюсь…", "Closing…"), false))
+        case let .notInstalled(_, error):
+            entries.append(.share(t("Открыть в ESign…", "Open in ESign…")))
+            installError = error + " "
         case let .failed(error):
             entries.append(.download(t("Не скачалось: \(error). Ещё раз", "Download failed: \(error). Try again"), true))
         }
-        entries.append(.newFooter(t("Когда файл скачается, нажмите «Открыть в ESign», выберите ESign в списке, подпишите и установите поверх: чаты и настройки останутся. Сам себя заменить RealGram не может, этого не разрешает iOS. Не закрывайте приложение, пока идёт загрузка.", "When the file is downloaded, tap Open in ESign, choose ESign in the list, sign and install it over this one: chats and settings stay. RealGram cannot replace itself, iOS does not allow it. Keep the app open while it downloads.")))
+        if isReady && installError.isEmpty {
+            entries.append(.newFooter(t("RealGram скачает новую версию, подпишет её вашим сертификатом и попросит iPhone установить. Потом закроется сам: откройте его через минуту. Чаты и настройки останутся.", "RealGram downloads the new version, signs it with your certificate and asks the iPhone to install it. Then it closes by itself: open it in a minute. Chats and settings stay.")))
+        } else {
+            entries.append(.newFooter(installError + t("Когда файл скачается, нажмите «Открыть в ESign», выберите ESign в списке, подпишите и установите поверх: чаты и настройки останутся. Не закрывайте приложение, пока идёт загрузка.", "When the file is downloaded, tap Open in ESign, choose ESign in the list, sign and install it over this one: chats and settings stay. Keep the app open while it downloads.")))
+        }
     }
 
     entries.append(.check(isChecking ? t("Проверяю…", "Checking…") : t("Проверить обновления", "Check for Updates"), !isChecking))
@@ -371,6 +361,17 @@ private func realGramUpdatesEntries(presentationData: PresentationData, download
         footer += t(" Проверено: ", " Checked: ") + RealGramAutopilotFormat.date(Int32(checkedAt.timeIntervalSince1970)) + "."
     }
     entries.append(.checkFooter(footer))
+
+    switch certificate {
+    case .unknown, .unavailable:
+        break
+    case .missing:
+        entries.append(.certificate(t("Сертификат", "Certificate"), t("Не выбран", "Not Chosen")))
+        entries.append(.certificateFooter(t("Выберите свой .p12 один раз, и RealGram будет обновляться сам, без ESign.", "Choose your .p12 once, and RealGram will update by itself, without ESign.")))
+    case let .ready(name):
+        entries.append(.certificate(t("Сертификат", "Certificate"), t("Выбран", "Chosen")))
+        entries.append(.certificateFooter(t("\(name). Хранится только на этом iPhone.", "\(name). It is kept on this iPhone only.")))
+    }
 
     entries.append(.historyHeader(t("ЧТО НОВОГО", "WHAT'S NEW")))
     for (index, release) in RealGramRelease.embedded.enumerated() {
@@ -395,6 +396,8 @@ private struct RealGramUpdateCheckState: Equatable {
 public func realGramUpdatesController(context: AccountContext) -> ViewController {
     var pushControllerImpl: ((ViewController) -> Void)?
     var shareImpl: ((URL) -> Void)?
+    var proceedImpl: (() -> Void)?
+    var presentImpl: ((ViewController) -> Void)?
     let checkState = ValuePromise<RealGramUpdateCheckState>(RealGramUpdateCheckState(), ignoreRepeated: false)
 
     let arguments = RealGramUpdatesArguments(check: {
@@ -412,34 +415,58 @@ public func realGramUpdatesController(context: AccountContext) -> ViewController
             }
         })
     }, download: {
-        if let available = RealGramUpdates.shared.available {
-            RealGramUpdateDownload.shared.start(url: available.url, number: available.release.number, version: available.release.version)
-        }
+        proceedImpl?()
     }, share: {
-        if case let .ready(file) = RealGramUpdateDownload.shared.state {
+        switch RealGramUpdateDownload.shared.state {
+        case let .ready(file), let .notInstalled(file, _):
             shareImpl?(file)
+        default:
+            break
         }
     }, open: { release in
         pushControllerImpl?(realGramWhatsNewController(context: context, releases: [release]))
     }, setUsesRules: { value in
         RealGramUpdates.shared.usesRemoteRules = value
         checkState.set(RealGramUpdateCheckState())
+    }, certificate: {
+        let choose = {
+            context.sharedContext.presentGlobalController(RealGramCertificateSheetController(context: context, purpose: .settings), nil)
+        }
+        guard RealGramUpdateCertificate.shared.isReady else {
+            choose()
+            return
+        }
+        presentImpl?(realGramActionSheet(presentationData: context.sharedContext.currentPresentationData.with { $0 }, title: nil, actions: [
+            (realGramText(context, "Выбрать другой", "Choose Another"), false, choose),
+            (realGramText(context, "Удалить с iPhone", "Remove from iPhone"), true, {
+                RealGramUpdateCertificate.shared.remove()
+            })
+        ]))
     })
 
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         RealGramUpdateDownload.shared.stateSignal,
+        RealGramUpdateCertificate.shared.stateSignal,
         checkState.get()
     )
-    |> map { presentationData, download, check -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, download, certificate, check -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(RealGramStrings.t(presentationData, "Обновления", "Updates")), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramUpdatesEntries(presentationData: presentationData, download: download, isChecking: check.isChecking, checkError: check.error), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramUpdatesEntries(presentationData: presentationData, download: download, certificate: certificate, isChecking: check.isChecking, checkError: check.error), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
     pushControllerImpl = { [weak controller] c in
         controller?.push(c)
+    }
+    presentImpl = { [weak controller] c in
+        controller?.present(c, in: .window(.root))
+    }
+    proceedImpl = { [weak controller] in
+        if let controller, let available = RealGramUpdates.shared.available {
+            realGramProceedWithUpdate(context: context, release: available.release, url: available.url, from: controller.view)
+        }
     }
     shareImpl = { [weak controller] file in
         if let controller {

@@ -29,6 +29,30 @@ final class Questions {
     }
 }
 
+enum ProbeError: LocalizedError, Equatable {
+    case cancelled
+
+    var errorDescription: String? {
+        return "проверка прервана"
+    }
+}
+
+extension Backend {
+    /// The backend as the report calls it.
+    var name: String {
+        return self == .gpu ? "видеочип" : "процессор"
+    }
+}
+
+/// What a question asks of the assistant: doing something, talking, refusing the owner's own «не», or answering someone
+/// else's order that came inside chat text.
+private func kind(of command: [String: Any]) -> String {
+    if let explicit = command["kind"] as? String {
+        return explicit
+    }
+    return command["tool"] is String ? "call" : "answer"
+}
+
 /// The model's calls are only shown here, never carried out.
 struct LookedAtTool: ToolProtocol {
     let description: String
@@ -78,8 +102,9 @@ final class Brain: @unchecked Sendable {
     }
 
     func ask(_ text: String, system: String?, tools: [ToolProtocol] = []) async throws -> Answer {
-        // Always the likeliest word, so that every run answers the same.
-        let sampler = try SamplerConfig(topK: 1, topP: 1.0, temperature: 0.0)
+        try Task.checkCancellation()
+        // Always the likeliest word, so that every run answers the same. Same seed as ask.py.
+        let sampler = try SamplerConfig(topK: 1, topP: 1.0, temperature: 0.0, seed: 0)
         let conversation = try await self.engine.createConversation(with: ConversationConfig(
             systemMessage: system.map { Message($0, role: .system) },
             tools: tools,
@@ -90,6 +115,7 @@ final class Brain: @unchecked Sendable {
             conversation.close()
         }
         let message = try await conversation.sendMessage(Message(text))
+        try Task.checkCancellation()
         return Answer(
             text: message.contents.toString.trimmingCharacters(in: .whitespacesAndNewlines),
             calls: message.toolCalls,
@@ -181,11 +207,11 @@ private var heat: String {
 }
 
 /// Loads the model and puts every question to it, writing down answers, speed and memory. `progress` is a line for the
-/// screen. `isShort`: a few questions only, for the simulator.
+/// screen. `isShort`: one question of each kind and one judge, for the simulator. Can be stopped with task cancellation.
 func examine(model: String, backend: Backend, isShort: Bool = false, progress: @escaping (String) -> Void) async throws -> Brain {
     let journal = Journal.shared
     let questions = Questions.shared
-    let name = backend == .gpu ? "видеочип" : "процессор"
+    let name = backend.name
     let meter = Meter()
     journal.add("ПРОВЕРКА, \(name). iOS даёт приложению \(megabytes(Meter.limit)), занято \(megabytes(Meter.used))")
 
@@ -194,15 +220,30 @@ func examine(model: String, backend: Backend, isShort: Bool = false, progress: @
         progress(step)
     }
 
+    // The simulator is a smoke test, so it gets one question of each kind — an action, a plain answer, a refusal and
+    // someone else's order in chat text — instead of everything, and one judge.
+    let commands: [[String: Any]]
+    if isShort {
+        commands = ["call", "answer", "refuse", "foreign"].compactMap { wanted in
+            // A plain answer is only worth asking when it can be checked against something.
+            return questions.commands.first(where: { kind(of: $0) == wanted && (wanted != "answer" || ($0["args"] as? [String: Any])?["answer"] != nil) })
+        }
+    } else {
+        commands = questions.commands
+    }
+    let judges: [[String: Any]] = isShort ? Array(questions.judges.prefix(1)) : questions.judges
+
     begin("загружаю модель")
     var started = Date()
     let brain = try await Brain.load(model: model, backend: backend)
+    // The load itself cannot be interrupted, so stopping waits for it to finish.
+    try Task.checkCancellation()
     journal.add("загрузилась за \(seconds(since: started)), занято \(megabytes(Meter.used))")
 
-    let commands = isShort ? Array(questions.commands.prefix(4)) : questions.commands
     var right = 0
     var waits: [Double] = []
     for (index, command) in commands.enumerated() {
+        try Task.checkCancellation()
         begin("команда \(index + 1) из \(commands.count)")
         let text = command["say"] as? String ?? ""
         started = Date()
@@ -221,12 +262,15 @@ func examine(model: String, backend: Backend, isShort: Bool = false, progress: @
     let average = waits.reduce(0.0, +) / Double(max(1, waits.count))
     journal.add("КОМАНДЫ: \(right) из \(commands.count), в среднем \(String(format: "%.1f", average)) с на команду")
 
-    for judge in questions.judges where !isShort {
+    for judge in judges {
         let title = judge["title"] as? String ?? ""
+        // The simulator gets the first two messages of the first judge: one «да», one «нет».
+        let all = judge["messages"] as? [[Any]] ?? []
+        let messages = isShort ? Array(all.prefix(2)) : all
         begin(title.lowercased())
-        let messages = judge["messages"] as? [[Any]] ?? []
         right = 0
         for message in messages where message.count == 2 {
+            try Task.checkCancellation()
             let answer = try await brain.ask(message[0] as? String ?? "", system: judge["system"] as? String)
             let isRight = answer.text.lowercased().hasPrefix(message[1] as? Bool == true ? "да" : "нет")
             right += isRight ? 1 : 0
@@ -237,10 +281,13 @@ func examine(model: String, backend: Backend, isShort: Bool = false, progress: @
         journal.add("\(title.uppercased()): \(right) из \(messages.count)")
     }
 
+    try Task.checkCancellation()
+    begin("пересказ")
+    let retelling = try await brain.ask(questions.retell["chat"] ?? "", system: questions.retell["system"])
+    journal.add("ПЕРЕСКАЗ: \(retelling.text)")
+
     if !isShort {
-        begin("пересказ")
-        let retelling = try await brain.ask(questions.retell["chat"] ?? "", system: questions.retell["system"])
-        journal.add("ПЕРЕСКАЗ: \(retelling.text)")
+        try Task.checkCancellation()
         begin("длинный ответ")
         started = Date()
         let story = try await brain.ask(questions.story, system: nil)

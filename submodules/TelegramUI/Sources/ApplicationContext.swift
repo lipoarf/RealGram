@@ -319,6 +319,8 @@ final class AuthorizedApplicationContext {
         }))
         RealGramChannelAutopilot.shared.watch(context: context)
         RealGramStorage.start(context: context)
+        // RealGram: the install tells the counters that it is here — once, and then once a day.
+        realGramCountUsage()
         RealGramSeasonOverlay.shared.start(context: context)
         RealGramUpdateManager.shared.start(context: context, present: { [weak self] controller in
             self?.rootController.pushViewController(controller)

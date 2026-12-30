@@ -65,6 +65,8 @@ public final class RealGramUpdateManager {
     }
 
     private func opened() {
+        // A new day while RealGram stayed open is a new «opened today» for the counters.
+        RealGramUsage.shared.report()
         self.askForCertificateIfNeeded()
         self.showSheetIfNeeded()
         if let checkedAt = RealGramUpdates.shared.checkedAt, abs(checkedAt.timeIntervalSinceNow) < RealGramUpdateManager.checkInterval {

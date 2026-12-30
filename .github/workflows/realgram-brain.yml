@@ -16,7 +16,7 @@ concurrency:
 jobs:
   russian:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,7 +27,7 @@ jobs:
       - run: python -u realgram/brain/ask.py "$RUNNER_TEMP/model/model.litertlm"
   probe:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: bash realgram/brain/probe/build.sh "$RUNNER_TEMP/probe"

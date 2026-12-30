@@ -12,6 +12,7 @@ import RealGramIcons
 
 private final class RealGramSettingsControllerArguments {
     let update: ((inout RealGramSettingsValues) -> Void) -> Void
+    let refreshUsage: () -> Void
     let openAssistant: () -> Void
     let openAISettings: () -> Void
     let openThemes: () -> Void
@@ -19,8 +20,9 @@ private final class RealGramSettingsControllerArguments {
     let openUpdates: () -> Void
     let openPage: (RealGramSettingsPage) -> Void
 
-    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void, openAutopilot: @escaping () -> Void, openUpdates: @escaping () -> Void, openPage: @escaping (RealGramSettingsPage) -> Void) {
+    init(update: @escaping ((inout RealGramSettingsValues) -> Void) -> Void, refreshUsage: @escaping () -> Void, openAssistant: @escaping () -> Void, openAISettings: @escaping () -> Void, openThemes: @escaping () -> Void, openAutopilot: @escaping () -> Void, openUpdates: @escaping () -> Void, openPage: @escaping (RealGramSettingsPage) -> Void) {
         self.update = update
+        self.refreshUsage = refreshUsage
         self.openAssistant = openAssistant
         self.openAISettings = openAISettings
         self.openThemes = openThemes
@@ -109,6 +111,7 @@ private enum RealGramSettingsSection: Int32 {
     case protection
     case design
     case backup
+    case usage
     case credit
 }
 
@@ -169,6 +172,12 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     case settingsV2(String, Bool)
     case designFooter(String)
 
+    case usageHeader(String)
+    /// The row's number keeps four such rows apart.
+    case usageValue(Int32, String, String)
+    case usageRefresh(String)
+    case usageFooter(String)
+
     case credit(String)
 
     var section: ItemListSectionId {
@@ -199,6 +208,8 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return RealGramSettingsSection.background.rawValue
         case .protectionHeader, .bypassCopyProtection, .protectionFooter:
             return RealGramSettingsSection.protection.rawValue
+        case .usageHeader, .usageValue, .usageRefresh, .usageFooter:
+            return RealGramSettingsSection.usage.rawValue
         case .credit:
             return RealGramSettingsSection.credit.rawValue
         }
@@ -298,6 +309,14 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return 50
         case .designFooter:
             return 51
+        case .usageHeader:
+            return 61
+        case let .usageValue(index, _, _):
+            return 620 + index
+        case .usageRefresh:
+            return 63
+        case .usageFooter:
+            return 64
         case .credit:
             return 60
         }
@@ -310,6 +329,11 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
             return page.rawValue
         case .backupFooter:
             return 551
+        case let .usageValue(index, _, _):
+            return 620 + index
+        case .credit:
+            // The signature goes under everything, the counters above it.
+            return 700
         default:
             return self.stableId * 10
         }
@@ -324,10 +348,16 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
         switch self {
         case let .hero(hero):
             return RealGramHeroItem(presentationData: presentationData, context: nil, hero: hero, sectionId: self.section)
-        case let .aiHeader(text), let .effectsHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text):
+        case let .aiHeader(text), let .effectsHeader(text), let .ghostHeader(text), let .ghostPartsHeader(text), let .messagesHeader(text), let .noticeHeader(text), let .chatsHeader(text), let .backgroundHeader(text), let .protectionHeader(text), let .designHeader(text), let .usageHeader(text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .aiFooter(text), let .effectsFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .backupFooter(text), let .credit(text):
+        case let .aiFooter(text), let .effectsFooter(text), let .ghostFooter(text), let .messagesFooter(text), let .noticeFooter(text), let .chatsFooter(text), let .backgroundFooter(text), let .protectionFooter(text), let .designFooter(text), let .backupFooter(text), let .usageFooter(text), let .credit(text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
+        case let .usageValue(_, title, value):
+            return ItemListTextWithLabelItem(presentationData: presentationData, label: title, text: value, style: .blocks, enabledEntityTypes: [], multiline: false, sectionId: self.section, action: nil)
+        case let .usageRefresh(title):
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                arguments.refreshUsage()
+            })
         case let .page(page, title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: page.icon, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openPage(page)
@@ -436,7 +466,7 @@ private enum RealGramSettingsEntry: ItemListNodeEntry {
     }
 }
 
-private func realGramSettingsEntries(presentationData: PresentationData, strings: RealGramStringsTable, values: RealGramSettingsValues, aiConfig: RealGramAIConfig, accountPeerId: Int64) -> [RealGramSettingsEntry] {
+private func realGramSettingsEntries(presentationData: PresentationData, strings: RealGramStringsTable, values: RealGramSettingsValues, aiConfig: RealGramAIConfig, accountPeerId: Int64, isOwner: Bool, usage: RealGramUsage.Stats?) -> [RealGramSettingsEntry] {
     var entries: [RealGramSettingsEntry] = []
     let t: (String, String) -> String = { russian, english in
         return RealGramStrings.t(presentationData, russian, english)
@@ -516,9 +546,46 @@ private func realGramSettingsEntries(presentationData: PresentationData, strings
     entries.append(.page(.backup, t("Резервная копия", "Backup"), ""))
     entries.append(.backupFooter(t("Настройки, память ИИ и инструкции одним файлом: пригодится при переустановке.", "Settings, the AI's memory and instructions in one file, for when you install the app anew.")))
 
+    if isOwner {
+        entries.append(.usageHeader(t("СТАТИСТИКА", "STATISTICS")))
+        entries.append(.usageValue(1, t("Установок", "Installs"), usage.map { realGramCount($0.installs) } ?? realGramUnknown))
+        entries.append(.usageValue(2, t("Открывали сегодня", "Opened Today"), usage.map { realGramCount($0.today) } ?? realGramUnknown))
+        entries.append(.usageValue(3, t("Открывали вчера", "Opened Yesterday"), usage.map { realGramCount($0.yesterday) } ?? realGramUnknown))
+        entries.append(.usageValue(4, t("Запусков за 7 дней", "Opens in 7 Days"), usage.map { realGramCount($0.week) } ?? realGramUnknown))
+        entries.append(.usageRefresh(t("Обновить", "Refresh")))
+        entries.append(.usageFooter(realGramUsageFooter(t, usage)))
+    }
+
     entries.append(.credit(RealGramTexts.credit))
 
     return entries
+}
+
+/// A number of installs or launches: 1 234.
+private func realGramCount(_ value: Int) -> String {
+    let digits = String(value)
+    var grouped = ""
+    for (index, character) in digits.enumerated() {
+        if index > 0 && (digits.count - index) % 3 == 0 {
+            grouped.append(" ")
+        }
+        grouped.append(character)
+    }
+    return grouped
+}
+
+/// What stands in place of a number the counters have not answered with yet.
+private let realGramUnknown = "…"
+
+private func realGramUsageFooter(_ t: (String, String) -> String, _ usage: RealGramUsage.Stats?) -> String {
+    var text = t("Считаются запуски, а не люди: каждый телефон раз в сутки сообщает счётчику, что RealGram у него открыт. Счётчик не узнаёт ни аккаунта, ни данных о телефоне, и числа эти видит только аккаунт владельца.", "Opens are counted, not people: once a day each phone tells a counter that RealGram is open on it. The counter learns neither the account nor anything about the phone, and only the owner's account sees the numbers.")
+    if let usage {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        text += "\n" + t("Прочитано в ", "Read at ") + formatter.string(from: usage.updatedAt)
+    }
+    return text
 }
 
 /// `RealGramSettings.shared` as a signal, current value first.
@@ -545,10 +612,29 @@ public func realGramAISettingsSignal() -> Signal<RealGramAIConfig, NoError> {
     }
 }
 
+/// Every install tells the counters that it is here; see `RealGramUsage`. Called once at launch.
+public func realGramCountUsage() {
+    RealGramUsage.shared.report()
+}
+
 public func realGramSettingsController(context: AccountContext) -> ViewController {
     var pushControllerImpl: ((ViewController) -> Void)?
+    // The counters are read when the owner opens the screen, and again on «Обновить»; nobody else asks for them. The owner
+    // is compared by Telegram's own account id, not by the encoded `toInt64()` of its peer id: they differ past 2^32.
+    let ownerId = EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(RealGramUsage.ownerPeerId))
+    let isOwner = context.account.peerId == ownerId
+    let usageState = ValuePromise<RealGramUsage.Stats?>(RealGramUsage.shared.cachedStats, ignoreRepeated: false)
+    if isOwner {
+        RealGramUsage.shared.stats(completion: { stats in
+            usageState.set(stats)
+        })
+    }
     let arguments = RealGramSettingsControllerArguments(update: { f in
         RealGramSettings.shared.update(f)
+    }, refreshUsage: {
+        RealGramUsage.shared.stats(force: true, completion: { stats in
+            usageState.set(stats)
+        })
     }, openAssistant: {
         pushControllerImpl?(realGramAssistantController(context: context, focusPeerId: nil))
     }, openAISettings: {
@@ -596,12 +682,13 @@ public func realGramSettingsController(context: AccountContext) -> ViewControlle
     let signal = combineLatest(queue: .mainQueue(),
         context.sharedContext.presentationData,
         realGramSettingsSignal(),
-        realGramAISettingsSignal()
+        realGramAISettingsSignal(),
+        usageState.get()
     )
-    |> map { presentationData, values, aiConfig -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, values, aiConfig, usage -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let strings = RealGramStrings.s(presentationData)
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(strings.title), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramSettingsEntries(presentationData: presentationData, strings: strings, values: values, aiConfig: aiConfig, accountPeerId: context.account.peerId.toInt64()), style: .blocks, animateChanges: false)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: realGramSettingsEntries(presentationData: presentationData, strings: strings, values: values, aiConfig: aiConfig, accountPeerId: context.account.peerId.toInt64(), isOwner: isOwner, usage: usage), style: .blocks, animateChanges: false)
         return (controllerState, (listState, arguments))
     }
 

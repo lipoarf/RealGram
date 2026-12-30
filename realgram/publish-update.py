@@ -3,11 +3,15 @@
 
     python realgram/publish-update.py <GitHub Actions run id>             the build and the list of versions
     python realgram/publish-update.py --manifest-only                     only the list of versions and the AI rules
+    python realgram/publish-update.py --check                             only what is published against the versions here
 
 The versions come from RealGramReleasesData.swift; the newest one is the build's. The ipa becomes a release of
 UPDATES_REPO, and updates.json there tells the app about it. realgram/ai-rules.txt, when there is one, holds rules for
 the AI that reach the app without a new build (at most 1500 characters). install/<bundle id>.plist there is what iOS
 reads when RealGram installs an update by itself; the file it points to is on the phone (RealGramInstaller).
+`--check` writes nothing: it reads what is published and says what it gets wrong, such as a `package` still naming the
+previous version — the app offers an update by the package, not by the list of versions, and a hand-edited
+updates.json is how the two come apart.
 
 UPDATES_REPO must be public: the app reads it without an account. Needs `gh`, signed in to the account that owns it.
 """
@@ -67,15 +71,65 @@ def install_manifest(ipa, version):
     return info["CFBundleIdentifier"], plistlib.dumps(manifest)
 
 
+def read_manifest():
+    """The manifest as it is in UPDATES_REPO now, or None."""
+    current = gh("api", f"repos/{UPDATES_REPO}/contents/updates.json", check=False)
+    return json.loads(base64.b64decode(json.loads(current)["content"])) if current else None
+
+
+def check(releases):
+    """Says what the published manifest, its release and the install plist would make an app get wrong."""
+    newest = max(releases, key=lambda release: release["number"])
+    tag = f"v{newest['version']}"
+    name = f"RealGram-{newest['version']}.ipa"
+    published = read_manifest()
+    if published is None:
+        sys.exit("updates.json is not readable")
+    problems = []
+    known = {release["number"]: release for release in published.get("releases", [])}
+    if newest["number"] not in known:
+        problems.append(f"updates.json has no version {newest['number']} ({newest['version']})")
+    elif known[newest["number"]] != newest:
+        problems.append(f"version {newest['number']} in updates.json differs from the one here")
+    package = published.get("package")
+    if not package:
+        problems.append("updates.json has no package, so the app offers no update to anybody")
+    elif package["number"] != newest["number"]:
+        problems.append(f"package is version {package['number']}, the newest here is {newest['number']} ({newest['version']}): the app will not offer it")
+    elif package["url"] != f"https://github.com/{UPDATES_REPO}/releases/download/{tag}/{name}":
+        problems.append(f"package.url is {package['url']}, wanted the {tag} release's {name}")
+    release = gh("api", f"repos/{UPDATES_REPO}/releases/tags/{tag}", check=False)
+    if release is None:
+        problems.append(f"release {tag} is not there")
+    else:
+        assets = {asset["name"]: asset["size"] for asset in json.loads(release)["assets"]}
+        if name not in assets:
+            problems.append(f"release {tag} has no {name}: it has {', '.join(assets) or 'nothing'}")
+        elif package and package["number"] == newest["number"] and assets[name] != package["size"]:
+            problems.append(f"{name} is {assets[name]} bytes, package.size says {package['size']}")
+        for other in assets:
+            if other != name:
+                problems.append(f"release {tag} also has {other} ({assets[other] // 1024 // 1024} MB), which no app downloads")
+    plists = gh("api", f"repos/{UPDATES_REPO}/contents/install", check=False)
+    for entry in json.loads(plists) if plists else []:
+        content = gh("api", f"repos/{UPDATES_REPO}/contents/{entry['path']}", check=False)
+        if content and f"<string>RealGram {newest['version']}</string>" not in base64.b64decode(json.loads(content)["content"]).decode("utf-8"):
+            problems.append(f"{entry['path']} is not about {newest['version']}")
+    print("\n".join(problems) if problems else f"RealGram {newest['version']} is published as it is written here.")
+    if problems:
+        sys.exit(1)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     source = RELEASES.read_text(encoding="utf-8")
     releases = json.loads(source[source.index('#"""') + 4:source.index('"""#')])
+    if sys.argv[1] == "--check":
+        check(releases)
+        return
     newest = max(releases, key=lambda release: release["number"])
-    current = gh("api", f"repos/{UPDATES_REPO}/contents/updates.json", check=False)
-    current = json.loads(current) if current else None
-    published = json.loads(base64.b64decode(current["content"])) if current else {}
+    published = read_manifest() or {}
     manifest = {"releases": releases}
     # RealGram for Windows reads the same file; its part is written by the script in RealGram-Desktop.
     if published.get("windows"):

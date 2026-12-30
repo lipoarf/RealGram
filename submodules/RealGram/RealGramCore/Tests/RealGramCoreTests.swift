@@ -581,3 +581,101 @@ final class RealGramMemoryTests: XCTestCase {
         XCTAssertNil(updates.failedInstall(current: 15, now: now.addingTimeInterval(300.0)))
     }
 }
+
+final class RealGramUsageTests: XCTestCase {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func date(_ text: String) -> Date {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = self.utc
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.date(from: text)!
+    }
+
+    func testTheDayIsNamedByTheCounters() {
+        XCTAssertEqual(RealGramUsage.day(for: self.date("2026-12-30 23:30"), timeZone: self.utc), "2026-12-30")
+        XCTAssertEqual(RealGramUsage.day(for: self.date("2026-12-30 23:30"), timeZone: TimeZone(identifier: "Europe/Moscow")!), "2026-12-31")
+    }
+
+    func testTheInstallAndTheDayAreCountedOnce() {
+        var paths: [String] = []
+        let usage = RealGramUsage(defaults: freshDefaults(), timeZone: self.utc, now: { self.date("2026-12-30 12:00") }, request: { path, completion in
+            paths.append(path)
+            completion(1)
+        })
+        usage.report()
+        usage.report()
+        XCTAssertEqual(paths, ["hit/realgram.lipoarf/installs", "hit/realgram.lipoarf/active-2026-12-30"])
+    }
+
+    func testTheNextDayIsCountedAgain() {
+        var now = self.date("2026-12-30 23:00")
+        var paths: [String] = []
+        let usage = RealGramUsage(defaults: freshDefaults(), timeZone: self.utc, now: { now }, request: { path, completion in
+            paths.append(path)
+            completion(1)
+        })
+        usage.report()
+        now = self.date("2026-12-31 09:00")
+        usage.report()
+        XCTAssertEqual(paths.filter { $0.contains("/active-") }, ["hit/realgram.lipoarf/active-2026-12-30", "hit/realgram.lipoarf/active-2026-12-31"])
+    }
+
+    func testADayWithoutAnAnswerIsCountedLater() {
+        var answers = false
+        var paths: [String] = []
+        let usage = RealGramUsage(defaults: freshDefaults(), timeZone: self.utc, now: { self.date("2026-12-30 12:00") }, request: { path, completion in
+            paths.append(path)
+            completion(answers ? 1 : nil)
+        })
+        usage.report()
+        answers = true
+        usage.report()
+        XCTAssertEqual(paths, ["hit/realgram.lipoarf/installs", "hit/realgram.lipoarf/active-2026-12-30", "hit/realgram.lipoarf/installs", "hit/realgram.lipoarf/active-2026-12-30"])
+    }
+
+    func testStatsAddUpTheWeek() {
+        let opened: [String: Int] = ["2026-12-30": 5, "2026-12-29": 4, "2026-12-24": 1]
+        var asked: [String] = []
+        let usage = RealGramUsage(defaults: freshDefaults(), timeZone: self.utc, now: { self.date("2026-12-30 12:00") }, request: { path, completion in
+            asked.append(path)
+            let key = String(path.dropFirst("get/realgram.lipoarf/".count))
+            completion(key == "installs" ? 100 : (opened[String(key.dropFirst("active-".count))] ?? 0))
+        })
+        let done = self.expectation(description: "stats")
+        var stats: RealGramUsage.Stats?
+        usage.stats(completion: { value in
+            stats = value
+            done.fulfill()
+        })
+        self.wait(for: [done], timeout: 5.0)
+        XCTAssertEqual(stats?.installs, 100)
+        XCTAssertEqual(stats?.today, 5)
+        XCTAssertEqual(stats?.yesterday, 4)
+        XCTAssertEqual(stats?.week, 10)
+        XCTAssertEqual(asked.count, 8)
+    }
+
+    func testTheLastNumbersStayWhenTheCountersAreSilent() {
+        var answers = true
+        let usage = RealGramUsage(defaults: freshDefaults(), timeZone: self.utc, now: { self.date("2026-12-30 12:00") }, request: { _, completion in
+            completion(answers ? 7 : nil)
+        })
+        let first = self.expectation(description: "first")
+        usage.stats(completion: { _ in
+            first.fulfill()
+        })
+        self.wait(for: [first], timeout: 5.0)
+        answers = false
+        let second = self.expectation(description: "second")
+        var stats: RealGramUsage.Stats?
+        usage.stats(force: true, completion: { value in
+            stats = value
+            second.fulfill()
+        })
+        self.wait(for: [second], timeout: 5.0)
+        XCTAssertEqual(stats?.installs, 7)
+        XCTAssertEqual(stats?.today, 7)
+    }
+}

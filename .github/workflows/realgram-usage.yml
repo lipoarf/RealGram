@@ -1,0 +1,23 @@
+# RealGram — сколько людей пользуется приложением: раз в сутки читает счётчики (их заполняет само приложение) и кладёт
+# числа в отчёт этого запуска. Своего сервера нет: счётчики живут на бесплатном abacus.jasoncameron.dev.
+name: RealGram usage
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+  push:
+    paths:
+      - "realgram/usage.py"
+      - ".github/workflows/realgram-usage.yml"
+
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -u realgram/usage.py 7 >> "$GITHUB_STEP_SUMMARY"

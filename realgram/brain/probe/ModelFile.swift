@@ -1,6 +1,26 @@
 import CryptoKit
 import Foundation
 
+/// The pinned model, from model.json copied into the app bundle by build.sh — the same file model.sh downloads.
+struct ModelSpec: Sendable {
+    let address: URL
+    let checksum: String
+    let size: Int64
+
+    static let shared: ModelSpec = {
+        guard let file = Bundle.main.url(forResource: "model", withExtension: "json"),
+              let data = try? Data(contentsOf: file),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let address = root["url"] as? String,
+              let url = URL(string: address),
+              let checksum = root["sha256"] as? String,
+              let size = (root["size"] as? NSNumber)?.int64Value else {
+            fatalError("model.json is missing or invalid in the app bundle")
+        }
+        return ModelSpec(address: url, checksum: checksum, size: size)
+    }()
+}
+
 /// The model's file: downloaded once, going on while the app is in the background, and checked before use.
 final class ModelFile: NSObject, URLSessionDownloadDelegate {
     enum State {
@@ -9,11 +29,6 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
         case checking
         case ready
     }
-
-    // The same file as in model.sh.
-    static let address = URL(string: "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm")!
-    static let checksum = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
-    static let size: Int64 = 2_481_831_936
 
     static let shared = ModelFile()
     static let url = folder(.applicationSupportDirectory).appendingPathComponent("model.litertlm")
@@ -64,7 +79,7 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
             return
         }
         let values = try? ModelFile.url.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        if let free = values?.volumeAvailableCapacityForImportantUsage, free < ModelFile.size + 1_500_000_000 {
+        if let free = values?.volumeAvailableCapacityForImportantUsage, free < ModelSpec.shared.size + 1_500_000_000 {
             self.state = .missing("Нужно 4 ГБ свободного места, сейчас есть \(free / 1_000_000_000) ГБ.")
             return
         }
@@ -73,7 +88,7 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
             try? FileManager.default.removeItem(at: self.resumeFile)
             task = self.session.downloadTask(withResumeData: data)
         } else {
-            task = self.session.downloadTask(with: ModelFile.address)
+            task = self.session.downloadTask(with: ModelSpec.shared.address)
         }
         self.arrived = false
         self.state = .loading(0.0)
@@ -82,7 +97,7 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        self.state = .loading(min(1.0, Double(totalBytesWritten) / Double(ModelFile.size)))
+        self.state = .loading(min(1.0, Double(totalBytesWritten) / Double(ModelSpec.shared.size)))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
@@ -111,7 +126,7 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
         self.state = .checking
         let unchecked = self.unchecked
         DispatchQueue.global(qos: .userInitiated).async {
-            let isRight = ModelFile.checksum(of: unchecked) == ModelFile.checksum
+            let isRight = ModelFile.digest(of: unchecked) == ModelSpec.shared.checksum
             DispatchQueue.main.async {
                 self.isChecking = false
                 self.accept(unchecked, isRight: isRight)
@@ -160,7 +175,7 @@ final class ModelFile: NSObject, URLSessionDownloadDelegate {
         self.state = .missing(reason)
     }
 
-    static func checksum(of file: URL) -> String? {
+    static func digest(of file: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: file) else {
             return nil
         }

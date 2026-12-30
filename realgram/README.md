@@ -187,6 +187,9 @@ RealGram нигде не использует эмодзи: везде вект�
   помечены комментарием `RealGram`: `git grep -n "RealGram" -- submodules Telegram`.
 - Дизайн и план: `docs/superpowers/specs/2026-12-16-realgram-design.md`,
   `docs/superpowers/plans/2026-12-16-realgram.md`.
+- Проба ИИ на самом телефоне: `realgram/brain`. Модель и её параметры — `realgram/brain/model.json` (оттуда их берут и
+  `model.sh`, и само приложение), вопросы к модели — `realgram/brain/questions.json` (их же задаёт `ask.py` на
+  компьютере), пробное приложение и проверка в симуляторе — `realgram/brain/probe/build.sh`, workflow «RealGram brain».
 - Проверки скриптов сборки (работают в Git Bash на Windows): `bash realgram/check-fake-profiles.sh`,
   `bash realgram/check-configuration.sh`.
 - Подтянуть новую версию Telegram: `git fetch upstream` и слить нужный коммит; конфликты будут только в местах с

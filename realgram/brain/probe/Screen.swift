@@ -7,11 +7,14 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
     private let downloadButton = UIButton(configuration: .filled())
     private let videoButton = UIButton(configuration: .filled())
     private let processorButton = UIButton(configuration: .tinted())
+    private let stopButton = UIButton(configuration: .tinted())
     private let field = UITextField()
     private let journal = UITextView()
     private let copyButton = UIButton(configuration: .gray())
 
     private var brain: Brain?
+    private var brainBackend = Backend.gpu
+    private var checkTask: Task<Brain, Error>?
     private var isBusy = false {
         didSet {
             UIApplication.shared.isIdleTimerDisabled = self.isBusy
@@ -41,6 +44,8 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
         self.videoButton.configuration?.subtitle = "на видеочипе"
         self.processorButton.configuration?.title = "3. Проверить"
         self.processorButton.configuration?.subtitle = "на процессоре"
+        self.stopButton.configuration?.title = "Остановить"
+        self.stopButton.configuration?.subtitle = "проверка прервётся"
         self.copyButton.configuration?.title = "Скопировать отчёт"
         self.downloadButton.addAction(UIAction(handler: { _ in
             ModelFile.shared.download()
@@ -51,6 +56,12 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
         self.processorButton.addAction(UIAction(handler: { [weak self] _ in
             self?.check(.cpu())
         }), for: .touchUpInside)
+        self.stopButton.addAction(UIAction(handler: { [weak self] _ in
+            // The question being answered now finishes, the rest are not asked.
+            self?.stopButton.isEnabled = false
+            self?.status.text = "Останавливаю…"
+            self?.checkTask?.cancel()
+        }), for: .touchUpInside)
         self.copyButton.addAction(UIAction(handler: { [weak self] _ in
             UIPasteboard.general.string = Journal.shared.text
             self?.copyButton.configuration?.title = "Скопировано"
@@ -59,7 +70,7 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
         let checks = UIStackView(arrangedSubviews: [self.videoButton, self.processorButton])
         checks.spacing = 10.0
         checks.distribution = .fillEqually
-        let stack = UIStackView(arrangedSubviews: [self.status, self.progress, self.downloadButton, checks, self.field, self.journal, self.copyButton])
+        let stack = UIStackView(arrangedSubviews: [self.status, self.progress, self.downloadButton, checks, self.stopButton, self.field, self.journal, self.copyButton])
         stack.axis = .vertical
         stack.spacing = 12.0
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -126,6 +137,8 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
         }
         self.downloadButton.isHidden = isReady
         self.downloadButton.isEnabled = isMissing
+        self.stopButton.isHidden = !self.isBusy
+        self.stopButton.isEnabled = self.isBusy
         self.videoButton.isEnabled = isReady && !self.isBusy
         self.processorButton.isEnabled = isReady && !self.isBusy
         self.field.isEnabled = isReady && !self.isBusy
@@ -138,34 +151,48 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
     }
 
     private func check(_ backend: Backend) {
+        guard self.checkTask == nil else {
+            return
+        }
         self.isBusy = true
+        self.brainBackend = backend
         // Two loaded models would not fit.
         self.brain = nil
         let started = Date()
-        Task.detached(priority: .userInitiated, operation: {
-            let result: Result<Brain, Error>
-            do {
-                result = .success(try await examine(model: ModelFile.url.path, backend: backend, progress: { step in
-                    DispatchQueue.main.async {
-                        self.status.text = "Проверяю: \(step)…"
-                    }
-                }))
-            } catch let error {
-                Journal.shared.step = nil
-                Journal.shared.add("ОШИБКА: \(error.localizedDescription)")
-                result = .failure(error)
-            }
-            DispatchQueue.main.async {
-                switch result {
-                case let .success(brain):
-                    self.brain = brain
-                    self.status.text = "Готово за \(Int(Date().timeIntervalSince(started))) с. Скопируйте отчёт и пришлите его. Теперь можно приказывать самому."
-                case .failure:
-                    self.status.text = "Не получилось. Скопируйте отчёт и пришлите его."
+        let task = Task.detached(priority: .userInitiated, operation: { () async throws -> Brain in
+            return try await examine(model: ModelFile.url.path, backend: backend, progress: { step in
+                DispatchQueue.main.async {
+                    self.status.text = "Проверяю: \(step)…"
                 }
-                self.isBusy = false
+            })
+        })
+        self.checkTask = task
+        Task.detached(priority: .userInitiated, operation: { [weak self] in
+            let result = await task.result
+            DispatchQueue.main.async {
+                self?.finish(result, since: started)
             }
         })
+    }
+
+    /// The check is over, whether it answered everything, broke down or was stopped.
+    private func finish(_ result: Result<Brain, any Error>, since started: Date) {
+        self.checkTask = nil
+        switch result {
+        case let .success(brain):
+            self.brain = brain
+            self.status.text = "Готово за \(Int(Date().timeIntervalSince(started))) с. Скопируйте отчёт и пришлите его. Теперь можно приказывать самому."
+        case let .failure(error):
+            Journal.shared.step = nil
+            if error is CancellationError || (error as? ProbeError) == .cancelled {
+                Journal.shared.add("ОСТАНОВЛЕНО: больше не проверяю, занято \(megabytes(Meter.used)).")
+                self.status.text = "Остановлено. Нажмите «Проверить» ещё раз, когда будет время."
+            } else {
+                Journal.shared.add("ОШИБКА: \(error.localizedDescription)")
+                self.status.text = "Не получилось. Скопируйте отчёт и пришлите его."
+            }
+        }
+        self.isBusy = false
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -177,15 +204,17 @@ final class ProbeController: UIViewController, UITextFieldDelegate {
         self.isBusy = true
         self.status.text = "Думаю…"
         let loaded = self.brain
+        // The same backend the loaded model runs on, or the video chip when it has to be loaded now.
+        let backend = loaded == nil ? Backend.gpu : self.brainBackend
         Task.detached(priority: .userInitiated, operation: {
             var brain = loaded
             do {
-                Journal.shared.step = "видеочип: свой вопрос"
+                Journal.shared.step = "\(backend.name): свой вопрос"
                 let ready: Brain
                 if let loaded {
                     ready = loaded
                 } else {
-                    ready = try await Brain.load(model: ModelFile.url.path, backend: .gpu)
+                    ready = try await Brain.load(model: ModelFile.url.path, backend: backend)
                 }
                 brain = ready
                 let started = Date()

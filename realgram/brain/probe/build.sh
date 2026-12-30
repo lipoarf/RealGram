@@ -22,6 +22,7 @@ app() {
     cp -R "$frameworks/CLiteRTLM.framework" "$4/Frameworks/"
     rm -rf "$4/Frameworks/CLiteRTLM.framework/Headers" "$4/Frameworks/CLiteRTLM.framework/Modules"
     cp "$ROOT/questions.json" "$4/questions.json"
+    cp "$ROOT/model.json" "$4/model.json"
     cat > "$4/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -65,7 +66,7 @@ sleep 15
 xcrun simctl io "$DEVICE" screenshot "$OUT/probe.png" > /dev/null 2>&1
 wait $model
 SIMCTL_CHILD_PROBE_CHECK="$WORK/model/model.litertlm" xcrun simctl launch --terminate-running-process --console-pty "$DEVICE" com.masezev.realgram.brain > "$OUT/simulator.txt" 2>&1 & launched=$!
-for _ in $(seq 300); do
+for _ in $(seq 600); do
     grep -q "CHECK F" "$OUT/simulator.txt" 2> /dev/null && break
     kill -0 $launched 2> /dev/null || break
     sleep 1
